@@ -26,8 +26,11 @@ export interface Trade {
 }
 
 export interface TradeGoal {
+  /** euros in total, or percent per trade when `type` is 'percent' (5 means 5 %) */
   amount: number;
   currency: 'EUR';
+  /** missing means a total in euros */
+  type?: 'percent';
   /** 'YYYY-MM-DD'; only trades closed on or after this count */
   since?: string;
   label?: string;
@@ -46,6 +49,10 @@ export interface TradeSummary {
   worst: number | null;
   /** currencies left out of the EUR totals */
   excludedCurrencies: string[];
+  /** mean return per closed trade as a fraction (0.05 = +5 %), any currency; null when nothing is closed */
+  averagePct: number | null;
+  /** closed trades that reached a percent goal; 0 without one */
+  hitTarget: number;
 }
 
 export interface ProgressPoint {
@@ -99,6 +106,28 @@ export function openPct(trade: Trade): number | null {
   return value === null || cost === 0 ? null : value / cost;
 }
 
+export const isPercentGoal = (goal: TradeGoal | null | undefined): boolean => goal?.type === 'percent';
+
+/** "+5.0% per trade" or "1,000.00 €" */
+export function formatGoal(goal: TradeGoal): string {
+  return isPercentGoal(goal) ? `${formatPercent(goal.amount / 100)} per trade` : formatMoney(goal.amount);
+}
+
+/**
+ * Sell price that makes `pct` (0.05 = 5 %) on an open position,
+ * assuming selling costs the same commission as buying did.
+ */
+export function targetPrice(trade: Trade, pct: number): number | null {
+  if (trade.quantity <= 0) return null;
+  return (costBasis(trade) * (1 + pct) + trade.open.commission) / trade.quantity;
+}
+
+/** Target price to two decimals, rounded up so selling at it really reaches the goal. */
+export function formatTargetPrice(price: number | null): string {
+  if (price === null || !Number.isFinite(price)) return '\u2014';
+  return (Math.ceil(price * 100 - 1e-9) / 100).toFixed(2);
+}
+
 const countsTowardGoal = (trade: Trade, goal: TradeGoal | null): boolean =>
   !goal?.since || (trade.close?.date ?? '') >= goal.since;
 
@@ -112,6 +141,12 @@ export function summary(trades: Trade[], goal: TradeGoal | null = null): TradeSu
   const losses = pnls.filter(pnl => pnl < 0).length;
   const realised = pnls.reduce((total, pnl) => total + pnl, 0);
   const openTotal = open.reduce((total, trade) => total + (openPnl(trade) ?? 0), 0);
+  const pcts = trades
+    .filter(trade => isClosed(trade) && countsTowardGoal(trade, goal))
+    .map(realisedPct)
+    .filter((pct): pct is number => pct !== null);
+  // compare in whole hundredths of a percent so 5.00 % counts as reaching a 5 % goal
+  const target = isPercentGoal(goal) ? Math.round(goal!.amount * 100) : null;
 
   return {
     realised,
@@ -124,6 +159,8 @@ export function summary(trades: Trade[], goal: TradeGoal | null = null): TradeSu
     best: pnls.length === 0 ? null : Math.max(...pnls),
     worst: pnls.length === 0 ? null : Math.min(...pnls),
     excludedCurrencies: [...new Set(trades.filter(trade => !isEuro(trade)).map(trade => trade.currency))].sort(),
+    averagePct: pcts.length === 0 ? null : pcts.reduce((total, pct) => total + pct, 0) / pcts.length,
+    hitTarget: target === null ? 0 : pcts.filter(pct => Math.round(pct * 10000) >= target).length,
   };
 }
 

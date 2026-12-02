@@ -27,6 +27,7 @@ export async function loadCloudTradeGoal(): Promise<TradeGoal | null> {
   if (!settings) return null;
   return parseStoredGoal({
     amount: settings.tradeGoalAmount,
+    type: settings.tradeGoalType,
     since: settings.tradeGoalSince,
     label: settings.tradeGoalLabel,
   });
@@ -37,6 +38,7 @@ export async function saveCloudTradeGoal(goal: TradeGoal | null): Promise<void> 
   const [existing] = unwrap(await userSettings.list());
   const fields = {
     tradeGoalAmount: goal?.amount ?? null,
+    tradeGoalType: goal?.type ?? null,
     tradeGoalSince: goal?.since ?? null,
     tradeGoalLabel: goal?.label ?? null,
   };

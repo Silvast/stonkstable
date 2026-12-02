@@ -4,7 +4,7 @@ import dayjs from 'dayjs'
 import Panel from '../common/Panel'
 import SegmentedControl from '../common/SegmentedControl'
 import { useTrades } from '../../context/TradesContext'
-import { ProgressPoint, formatMoney, progressSeries } from '../../utils/trades'
+import { ProgressPoint, formatMoney, isPercentGoal, progressSeries } from '../../utils/trades'
 import { tokens } from '../../theme'
 
 type Range = '1M' | '3M' | 'All';
@@ -77,7 +77,7 @@ const ProgressChart = (): React.ReactElement => {
         return all.filter(point => !dayjs(point.date).isBefore(from));
     }, [all, range]);
 
-    const chart = points.length >= 2 ? buildChart(points, goal?.amount ?? null) : null;
+    const chart = points.length >= 2 ? buildChart(points, goal && !isPercentGoal(goal) ? goal.amount : null) : null;
 
     return (
         <Panel sx={{ px: 2.5, py: 2 }}>

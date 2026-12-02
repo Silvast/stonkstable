@@ -56,6 +56,7 @@ export const parseStoredGoal = (value: unknown): TradeGoal | null => {
   return {
     amount: raw.amount,
     currency: 'EUR',
+    ...(raw.type === 'percent' ? { type: 'percent' as const } : {}),
     ...(since ? { since } : {}),
     ...(label ? { label } : {}),
   };

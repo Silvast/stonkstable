@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material'
 import { useTrades } from '../../context/TradesContext'
-import { Trade, formatMoney, formatSignedMoney, summary, todayIso } from '../../utils/trades'
+import { Trade, formatMoney, formatPercent, formatSignedMoney, formatTargetPrice, isPercentGoal, summary, targetPrice, todayIso } from '../../utils/trades'
 import { parseFinnishNumber } from '../../utils/nordnetParser'
 import { mono, tokens } from '../../theme'
 
@@ -50,6 +50,7 @@ const CloseTradeDialog = ({ trade, onClose }: CloseTradeDialogProps): React.Reac
                     : null;
 
     const totals = summary(trades, goal);
+    const goalPrice = trade && isPercentGoal(goal) ? targetPrice(trade, goal!.amount / 100) : null;
     const after = pnl !== null ? totals.realised + pnl : null;
 
     const confirm = () => {
@@ -69,6 +70,7 @@ const CloseTradeDialog = ({ trade, onClose }: CloseTradeDialogProps): React.Reac
                         onChange={event => setPrice(event.target.value)}
                         inputProps={{ inputMode: 'decimal' }}
                         error={Boolean(price) && (numbers.price === null || numbers.price <= 0)}
+                        helperText={goalPrice !== null && goal ? `${formatTargetPrice(goalPrice)} reaches your ${formatPercent(goal.amount / 100)} goal` : undefined}
                         autoFocus
                     />
                     <TextField
@@ -114,7 +116,11 @@ const CloseTradeDialog = ({ trade, onClose }: CloseTradeDialogProps): React.Reac
                                     {formatSignedMoney(pnl ?? 0, trade?.currency)}
                                 </Typography>
                             </Box>
-                            {goal && after !== null && (
+                            {goal && isPercentGoal(goal) && pnl !== null && cost ? (
+                                <Typography variant="caption" component="div" sx={{ mt: 0.75, color: tokens.textSecondary }}>
+                                    {`This trade: ${formatPercent(pnl / cost)} · goal ${formatPercent(goal.amount / 100)}`}
+                                </Typography>
+                            ) : goal && after !== null && (
                                 <Typography variant="caption" component="div" sx={{ mt: 0.75, color: tokens.textSecondary }}>
                                     {`Goal: ${formatSignedMoney(totals.realised)} → ${formatSignedMoney(after)} of ${formatMoney(goal.amount)}`}
                                 </Typography>

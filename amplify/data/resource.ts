@@ -37,6 +37,8 @@ const schema = a.schema({
     .model({
       eodhdApiKey: a.string(),
       tradeGoalAmount: a.float(),
+      // 'percent' for a per-trade percent goal, empty for a total in euros
+      tradeGoalType: a.string(),
       tradeGoalSince: a.string(),
       tradeGoalLabel: a.string(),
     })
