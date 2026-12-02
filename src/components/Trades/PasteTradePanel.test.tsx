@@ -43,3 +43,58 @@ describe('PasteTradePanel', () => {
         expect(trades.find(trade => !trade.close)?.quantity).toBe(100)
     })
 })
+
+describe('PasteTradePanel drafts', () => {
+    beforeEach(() => {
+        localStorage.clear()
+    })
+
+    it('keeps a half-typed trade when the panel is shown again', async () => {
+        const user = userEvent.setup()
+        const first = render(<PasteTradePanel onSaved={vi.fn()} />)
+        await user.type(screen.getByLabelText('Instrument'), 'NOKIA')
+        await user.type(screen.getByLabelText('Quantity'), '10')
+        first.unmount()
+
+        render(<PasteTradePanel onSaved={vi.fn()} />)
+
+        expect(screen.getByLabelText('Instrument')).toHaveValue('NOKIA')
+        expect(screen.getByLabelText('Quantity')).toHaveValue('10')
+    })
+
+    it('keeps edits made after a paste when the panel is shown again', async () => {
+        const user = userEvent.setup()
+        const first = render(<PasteTradePanel onSaved={vi.fn()} />)
+        fireEvent.change(screen.getByLabelText('Paste a Nordnet order confirmation'), { target: { value: SELL } })
+        await user.clear(screen.getByLabelText('Quantity'))
+        await user.type(screen.getByLabelText('Quantity'), '50')
+        first.unmount()
+
+        render(<PasteTradePanel onSaved={vi.fn()} />)
+
+        expect(screen.getByLabelText('Quantity')).toHaveValue('50')
+    })
+
+    it('does not wipe typed fields when choosing to enter manually', async () => {
+        const user = userEvent.setup()
+        render(<PasteTradePanel onSaved={vi.fn()} />)
+        await user.type(screen.getByLabelText('Instrument'), 'NOKIA')
+
+        await user.click(screen.getByRole('button', { name: 'Enter manually' }))
+
+        expect(screen.getByLabelText('Instrument')).toHaveValue('NOKIA')
+        expect(screen.getByLabelText('Instrument')).toHaveFocus()
+    })
+
+    it('starts empty again after saving', async () => {
+        const user = userEvent.setup()
+        render(<PasteTradePanel onSaved={vi.fn()} />)
+        await user.type(screen.getByLabelText('Instrument'), 'NOKIA')
+        await user.type(screen.getByLabelText('Quantity'), '10')
+        await user.type(screen.getByLabelText('Price per unit'), '3.5')
+        await user.click(screen.getByRole('button', { name: 'Save' }))
+
+        expect(screen.getByLabelText('Instrument')).toHaveValue('')
+        expect(sessionStorage.getItem('stonkstable:tradeDraft:fields')).toContain('"instrument":""')
+    })
+})

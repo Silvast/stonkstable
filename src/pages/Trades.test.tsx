@@ -453,3 +453,18 @@ describe('Trades page', () => {
         })
     })
 })
+describe('Trades page with a percent goal', () => {
+    beforeEach(() => {
+        localStorage.clear()
+    })
+
+    it('shows the sell price that reaches the goal for each open position', () => {
+        saveTradeGoal({ amount: 5, currency: 'EUR', type: 'percent' })
+        saveTrades([openPosition({ open: { price: 2, commission: 0, date: '2026-10-09' } })])
+        renderPage()
+
+        const table = screen.getByRole('table', { name: 'Open positions' })
+        expect(within(table).getByText('Sell for +5.0%')).toBeInTheDocument()
+        expect(within(table).getByText('2.10')).toBeInTheDocument()
+    })
+})

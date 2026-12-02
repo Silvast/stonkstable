@@ -22,7 +22,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import dayjs from 'dayjs'
 import Panel from '../common/Panel'
 import { useTrades } from '../../context/TradesContext'
-import { Trade, costBasis, formatMoney, formatPercent, formatSignedMoney, openPnl, openPct } from '../../utils/trades'
+import { Trade, TradeGoal, costBasis, formatMoney, formatPercent, formatSignedMoney, formatTargetPrice, isPercentGoal, openPnl, openPct, targetPrice } from '../../utils/trades'
 import { mono, tokens } from '../../theme'
 
 interface OpenPositionsProps {
@@ -146,10 +146,17 @@ const PnlCell = ({ trade }: { trade: Trade }) => {
     );
 };
 
+/** sell price for a percent goal, or null without one */
+const targetFor = (trade: Trade, goal: TradeGoal | null): number | null =>
+    isPercentGoal(goal) ? targetPrice(trade, goal!.amount / 100) : null;
+
+const TARGET_HINT = 'Sell price that reaches your goal, counting the same commission again when you sell';
+
 const OpenPositions = ({ onClose, onEdit, onDelete }: OpenPositionsProps): React.ReactElement => {
     const theme = useTheme();
     const isNarrow = useMediaQuery(theme.breakpoints.down('sm'));
-    const { open } = useTrades();
+    const { open, goal } = useTrades();
+    const showTarget = isPercentGoal(goal);
 
     return (
         <Panel aria-labelledby="open-positions-heading" sx={{ overflow: 'hidden' }}>
@@ -176,6 +183,11 @@ const OpenPositions = ({ onClose, onEdit, onDelete }: OpenPositionsProps): React
                             <Typography variant="caption" sx={mono}>
                                 {`${trade.quantity} × ${trade.open.price.toFixed(2)} → now ${trade.priceNow === undefined ? '—' : trade.priceNow.toFixed(2)}`}
                             </Typography>
+                            {showTarget && (
+                                <Typography variant="caption" component="div" sx={{ ...mono, color: tokens.textSecondary }} title={TARGET_HINT}>
+                                    {`Sell at ${formatTargetPrice(targetFor(trade, goal))} for ${formatPercent(goal!.amount / 100)}`}
+                                </Typography>
+                            )}
                             <Box sx={{ display: 'flex', gap: 1, mt: 1, alignItems: 'center' }}>
                                 <PriceNowInput trade={trade} />
                                 <Button size="small" variant="outlined" sx={{ flex: 1 }} onClick={() => onClose(trade)}>Close</Button>
@@ -215,6 +227,11 @@ const OpenPositions = ({ onClose, onEdit, onDelete }: OpenPositionsProps): React
                                 <TableCell align="right">Cost</TableCell>
                                 <TableCell align="right">Opened</TableCell>
                                 <TableCell align="right">Price now</TableCell>
+                                {showTarget && (
+                                    <TableCell align="right">
+                                        <Tooltip title={TARGET_HINT}><span>{`Sell for ${formatPercent(goal!.amount / 100)}`}</span></Tooltip>
+                                    </TableCell>
+                                )}
                                 <TableCell align="right">Open P&amp;L</TableCell>
                                 <TableCell align="right">Actions</TableCell>
                             </TableRow>
@@ -230,6 +247,7 @@ const OpenPositions = ({ onClose, onEdit, onDelete }: OpenPositionsProps): React
                                         {dayjs(trade.open.date).format('D MMM YYYY')}
                                     </TableCell>
                                     <TableCell align="right"><PriceNowInput trade={trade} /></TableCell>
+                                    {showTarget && <TableCell align="right" sx={mono}>{formatTargetPrice(targetFor(trade, goal))}</TableCell>}
                                     <TableCell align="right"><PnlCell trade={trade} /></TableCell>
                                     <TableCell align="right">
                                         <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">

@@ -98,6 +98,35 @@ describe('GoalPanel', () => {
         renderPanel()
 
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
-        expect(tile('Closed trades')).toHaveTextContent('0')
+        expect(tile('Win rate')).toHaveTextContent('—')
+        expect(tile('Average per trade')).toHaveTextContent('—')
+    })
+})
+describe('GoalPanel with a percent goal', () => {
+    beforeEach(() => {
+        localStorage.clear()
+    })
+
+    it('saves a percent-per-trade goal from the empty state', async () => {
+        render(<GoalPanel onEditGoal={vi.fn()} />)
+
+        await userEvent.click(screen.getByRole('button', { name: '%' }))
+        await userEvent.type(screen.getByLabelText('Percent per trade'), '5')
+        await userEvent.click(screen.getByRole('button', { name: 'Save goal' }))
+
+        expect(screen.getByText('Make +5.0% per trade')).toBeInTheDocument()
+    })
+
+    it('shows the average return per trade against the goal', () => {
+        saveTradeGoal({ amount: 5, currency: 'EUR', type: 'percent' })
+        saveTrades([
+            trade({ close: { price: 1.782, commission: 0, date: '2026-10-12' } }), // +10 %
+            trade({ id: 't2', close: { price: 1.62, commission: 0, date: '2026-10-13' } }), // 0 %
+        ])
+        renderPanel()
+
+        expect(screen.getByText('+5.0%')).toBeInTheDocument()
+        expect(screen.getByText('average per trade · goal +5.0%')).toBeInTheDocument()
+        expect(tile('Reached goal')).toHaveTextContent('1 of 2')
     })
 })

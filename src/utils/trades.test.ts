@@ -1,5 +1,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import {
+    formatGoal,
+    formatTargetPrice,
+    isPercentGoal,
+    targetPrice,
     Trade,
     TradeGoal,
     costBasis,
@@ -259,5 +263,50 @@ describe('todayIso', () => {
         } finally {
             vi.useRealTimers()
         }
+    })
+})
+describe('percent goals', () => {
+    const buy = (id: string, price: number, sell: number, currency = 'EUR') => ({
+        id,
+        instrument: id,
+        quantity: 100,
+        currency,
+        open: { price, commission: 0, date: '2026-10-01' },
+        close: { price: sell, commission: 0, date: '2026-10-10' },
+        createdAt: '2026-10-01T08:00:00.000Z',
+    })
+    const fivePct: TradeGoal = { amount: 5, currency: 'EUR', type: 'percent' }
+
+    it('averages the return per closed trade, any currency', () => {
+        const result = summary([buy('a', 1, 1.1), buy('b', 2, 1.9), buy('c', 10, 10.5, 'USD')], fivePct)
+        // +10 %, -5 %, +5 %
+        expect(result.averagePct).toBeCloseTo(0.1 / 3, 6)
+        expect(result.hitTarget).toBe(2)
+    })
+
+    it('has no average before anything is closed', () => {
+        expect(summary([], fivePct).averagePct).toBeNull()
+        expect(summary([buy('a', 1, 1.1)], goal).hitTarget).toBe(0)
+    })
+
+    it('finds the sell price that makes the goal, paying the buy commission again on the sale', () => {
+        const position = { ...buy('a', 2, 0), close: undefined, open: { price: 2, commission: 5, date: '2026-10-01' } }
+        // cost 205, +5 % = 215.25, plus 5 to sell = 220.25 over 100 units
+        expect(targetPrice(position, 0.05)).toBeCloseTo(2.2025, 6)
+    })
+
+    it('labels each kind of goal', () => {
+        expect(isPercentGoal(fivePct)).toBe(true)
+        expect(isPercentGoal(goal)).toBe(false)
+        expect(formatGoal(fivePct)).toBe('+5.0% per trade')
+        expect(formatGoal(goal)).toBe('1,000.00 €')
+    })
+})
+
+describe('formatTargetPrice', () => {
+    it('rounds up so the price reaches the goal', () => {
+        expect(formatTargetPrice(1.701)).toBe('1.71')
+        expect(formatTargetPrice(2.1)).toBe('2.10')
+        expect(formatTargetPrice(null)).toBe('—')
     })
 })

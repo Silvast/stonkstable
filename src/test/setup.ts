@@ -8,6 +8,7 @@ expect.extend(matchers)
 // Cleanup after each test
 afterEach(() => {
     cleanup()
+    sessionStorage.clear()
 })
 
 // Mock global fetch for API tests
