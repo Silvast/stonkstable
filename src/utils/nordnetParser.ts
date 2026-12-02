@@ -12,6 +12,8 @@ export interface ParsedOrder {
   total?: number;
   /** 'YYYY-MM-DD' */
   validUntil?: string;
+  /** 'YYYY-MM-DD', the day the order was placed; only the order details screen shows it */
+  date?: string;
 }
 
 export type MissingField = 'instrument' | 'side' | 'quantity' | 'price';
@@ -206,4 +208,148 @@ export function parseNordnetOrder(text: string): ParseResult {
   }
 
   return { ok: true, order, warnings };
+}
+
+/* ---------- "Toimeksiannon tiedot": the order details screen of the Nordnet app ---------- */
+
+/** Lower case, no diacritics, single spaces: OCR often loses ä/ö or adds stray spaces. */
+const fold = (text: string): string =>
+  text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+type DetailLabel =
+  | 'id' | 'type' | 'orderPrice' | 'avgPrice' | 'filledQty' | 'filledPct' | 'validity'
+  | 'updated' | 'commission' | 'description' | 'name' | 'quantity' | 'account' | 'status';
+
+/** Tested in order against the folded start of each line, so longer labels come first. */
+const DETAIL_LABELS: [DetailLabel, RegExp][] = [
+  ['id', /^toimeksiannon id\b/],
+  ['type', /^toimeksiantotyyppi\b/],
+  ['orderPrice', /^toimeksiantohinta\b/],
+  ['avgPrice', /^toteutunut keskihinta\b/],
+  ['filledQty', /^toteutunut ?\(k[^)]*\)/],
+  ['filledPct', /^toteutunut ?\(%\)/],
+  ['validity', /^voimassaolo\b/],
+  ['updated', /^paivitetty\b/],
+  ['commission', /^valityspalkkio\b/],
+  ['description', /^kuvaus\b/],
+  ['name', /^nimi\b/],
+  ['quantity', /^maara\b/],
+  ['account', /^tili\b/],
+  ['status', /^tila\b/],
+];
+
+/** The header under the title: "Osta · 2.12.2026" or "Myy · 2.12.2026". */
+const HEADER = /^(osta|myy)\b\W*(\d{1,2})\.(\d{1,2})\.(\d{4})/;
+
+const isoDate = (day: string, month: string, year: string): string =>
+  `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+
+function firstDate(text: string | undefined): string | undefined {
+  const match = text?.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);
+  return match ? isoDate(match[1], match[2], match[3]) : undefined;
+}
+
+/**
+ * True when the text looks like the app's order details screen
+ * (for example text read from a screenshot) rather than the web confirmation.
+ */
+export function isOrderDetailsText(text: string): boolean {
+  const folded = fold(text);
+  return /toimeksiannon tiedot|toteutunut keskihinta|toteutunut ?\(k/.test(folded)
+    || normalisePaste(text).some(line => HEADER.test(fold(line)));
+}
+
+/** The app shows the account with a round initials badge, which OCR reads as a short junk word. */
+function cleanAccount(value: string): string | undefined {
+  const words = value.split(' ').filter(word => word !== '');
+  const badge = words[0]?.replace(/[^\p{L}\p{N}]/gu, '') ?? '';
+  if (words.length > 1 && badge.length <= 3 && !/^\d+$/.test(badge)) words.shift();
+  const account = words.join(' ').trim();
+  return account === '' ? undefined : account;
+}
+
+const USED_ORDER_PRICE = 'Used the order price (Toimeksiantohinta): add a screenshot that shows Toteutunut keskihinta for the price you actually paid';
+const NO_COMMISSION = 'The screenshot does not show the commission: add it if you paid one';
+const NOT_FILLED = (status: string) => `The order status is "${status}", not Valmis`;
+
+/**
+ * Parses the text of the Nordnet app's "Toimeksiannon tiedot" screen, typically
+ * read from one or more screenshots. Each label and its value are on one line,
+ * and text from several overlapping screenshots can be joined together.
+ */
+export function parseNordnetOrderDetails(text: string): ParseResult {
+  const lines = normalisePaste(text);
+  const values: Partial<Record<DetailLabel, string>> = {};
+  let header: RegExpMatchArray | null = null;
+
+  for (const line of lines) {
+    const folded = fold(line);
+    if (!header) header = folded.match(HEADER);
+    const entry = DETAIL_LABELS.find(([, pattern]) => pattern.test(folded));
+    if (!entry || values[entry[0]] !== undefined) continue;
+    // strip the label from the original line by its length in the folded text
+    const labelLength = (folded.match(entry[1]) as RegExpMatchArray)[0].length;
+    const original = line.replace(/\s+/g, ' ').trim();
+    values[entry[0]] = original.slice(labelLength).replace(/^[\s:\u00b7-]+/, '').trim();
+  }
+
+  const instrument = (values.name || values.description || '').trim();
+  const side = header ? (header[1] === 'osta' ? 'buy' : 'sell') : undefined;
+
+  const filled = parseFinnishNumber(values.filledQty ?? '');
+  const ordered = parseFinnishNumber(values.quantity ?? '');
+  const quantity = filled !== null && filled > 0 ? filled : ordered;
+
+  const average = values.avgPrice ? parseMoney(values.avgPrice) : null;
+  const orderPrice = values.orderPrice ? parseMoney(values.orderPrice) : null;
+  const price = average && average.value > 0 ? average : orderPrice;
+  const commission = values.commission ? parseMoney(values.commission) : null;
+
+  const date = header ? isoDate(header[2], header[3], header[4]) : firstDate(values.updated);
+  const validUntil = firstDate(values.validity);
+  const account = values.account ? cleanAccount(values.account) : undefined;
+
+  const partial: Partial<ParsedOrder> = {
+    ...(instrument ? { instrument } : {}),
+    ...(side ? { side } : {}),
+    ...(quantity !== null && quantity > 0 ? { quantity } : {}),
+    ...(price && price.value > 0 ? { price: price.value } : {}),
+    ...(price?.currency ? { currency: price.currency } : {}),
+    ...(values.type ? { orderType: values.type } : {}),
+    ...(account ? { account } : {}),
+    ...(commission ? { commission: Math.abs(commission.value) } : {}),
+    ...(validUntil ? { validUntil } : {}),
+    ...(date ? { date } : {}),
+  };
+
+  const missing: MissingField[] = [];
+  if (!partial.instrument) missing.push('instrument');
+  if (!partial.side) missing.push('side');
+  if (!partial.quantity) missing.push('quantity');
+  if (!partial.price) missing.push('price');
+  if (missing.length > 0) return { ok: false, missing, partial };
+
+  const warnings: string[] = [];
+  if (!(average && average.value > 0)) warnings.push(USED_ORDER_PRICE);
+  if (!commission) warnings.push(NO_COMMISSION);
+  if (values.status && !/^valmis/.test(fold(values.status))) warnings.push(NOT_FILLED(values.status));
+
+  const order: ParsedOrder = {
+    side: partial.side as 'buy' | 'sell',
+    instrument: partial.instrument as string,
+    quantity: partial.quantity as number,
+    price: partial.price as number,
+    currency: partial.currency ?? 'EUR',
+    commission: partial.commission ?? 0,
+    ...(partial.account ? { account: partial.account } : {}),
+    ...(partial.orderType ? { orderType: partial.orderType } : {}),
+    ...(validUntil ? { validUntil } : {}),
+    ...(date ? { date } : {}),
+  };
+  return { ok: true, order, warnings };
+}
+
+/** Reads either the pasted web confirmation or the app's order details screen. */
+export function parseNordnetText(text: string): ParseResult {
+  return isOrderDetailsText(text) ? parseNordnetOrderDetails(text) : parseNordnetOrder(text);
 }
