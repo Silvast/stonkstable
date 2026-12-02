@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Box, Button, Snackbar, Stack, Typography } from '@mui/material'
+import { Box, Button, LinearProgress, Snackbar, Stack, Typography } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import { useTrades } from '../context/TradesContext'
 import { Trade } from '../utils/trades'
@@ -21,7 +21,7 @@ interface Toast {
 }
 
 const Trades = (): React.ReactElement => {
-    const { removeTrade, reopenTrade, restoreTrade } = useTrades();
+    const { removeTrade, reopenTrade, restoreTrade, synced, syncing, syncError, clearSyncError } = useTrades();
     const [goalOpen, setGoalOpen] = useState(false);
     const [closing, setClosing] = useState<Trade | null>(null);
     const [editing, setEditing] = useState<Trade | null>(null);
@@ -38,13 +38,14 @@ const Trades = (): React.ReactElement => {
             <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
                     <Typography variant="h1">Trades</Typography>
-                    {/* Trades are local only for now: account sync needs an Amplify deploy first. */}
-                    <StatusChip synced={false} />
+                    <StatusChip synced={synced} />
                 </Box>
                 <Button variant="contained" startIcon={<AddIcon />} onClick={() => setFocusSignal(signal => signal + 1)}>
                     Add trade
                 </Button>
             </Box>
+
+            {syncing && <LinearProgress aria-label="Syncing trades" />}
 
             <GoalPanel onEditGoal={() => setGoalOpen(true)} />
             <PasteTradePanel focusSignal={focusSignal} onSaved={(message, undo) => setToast({ message, undo })} />
@@ -79,6 +80,13 @@ const Trades = (): React.ReactElement => {
                 onClose={(_event, reason) => { if (reason !== 'clickaway') setToast(null) }}
                 message={toast?.message ?? ''}
                 action={toast?.undo ? <Button color="primary" size="small" onClick={undo}>Undo</Button> : undefined}
+            />
+            <Snackbar
+                open={syncError !== null}
+                autoHideDuration={6000}
+                onClose={(_event, reason) => { if (reason !== 'clickaway') clearSyncError() }}
+                message={syncError ?? ''}
+                action={<Button color="primary" size="small" onClick={clearSyncError}>Dismiss</Button>}
             />
         </Stack>
     )

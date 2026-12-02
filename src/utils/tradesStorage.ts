@@ -18,7 +18,7 @@ const leg = (value: unknown): TradeLeg | null => {
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
 
-const toStoredTrade = (value: unknown): Trade | null => {
+export const parseStoredTrade = (value: unknown): Trade | null => {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
   const open = leg(raw.open);
@@ -45,7 +45,7 @@ const toStoredTrade = (value: unknown): Trade | null => {
   };
 };
 
-const toStoredGoal = (value: unknown): TradeGoal | null => {
+export const parseStoredGoal = (value: unknown): TradeGoal | null => {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
   if (typeof raw.amount !== 'number' || !Number.isFinite(raw.amount) || raw.amount <= 0) return null;
@@ -90,7 +90,7 @@ function store(key: string, body: Stored): void {
 export function loadTrades(): Trade[] {
   const stored = readStore(TRADES_KEY);
   if (!stored || !Array.isArray(stored.items)) return [];
-  return stored.items.map(toStoredTrade).filter((trade): trade is Trade => trade !== null);
+  return stored.items.map(parseStoredTrade).filter((trade): trade is Trade => trade !== null);
 }
 
 export function saveTrades(trades: Trade[]): void {
@@ -106,7 +106,7 @@ export function clearTrades(): void {
 }
 
 export function loadTradeGoal(): TradeGoal | null {
-  return toStoredGoal(readStore(TRADE_GOAL_KEY)?.goal);
+  return parseStoredGoal(readStore(TRADE_GOAL_KEY)?.goal);
 }
 
 export function saveTradeGoal(goal: TradeGoal | null): void {

@@ -2,11 +2,12 @@ import React from 'react'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { TradesProvider, useTrades } from './TradesContext'
+import { AuthProvider } from './AuthContext'
 import { TRADES_KEY, TRADE_GOAL_KEY, loadTrades, saveTrades, saveTradeGoal, loadTradeGoal } from '../utils/tradesStorage'
 import type { Trade, TradeGoal } from '../utils/trades'
 import { ParsedOrder } from '../utils/nordnetParser'
 
-const wrapper = ({ children }: { children: React.ReactNode }) => <TradesProvider>{children}</TradesProvider>
+const wrapper = ({ children }: { children: React.ReactNode }) => <AuthProvider><TradesProvider>{children}</TradesProvider></AuthProvider>
 
 const nokia: Omit<Trade, 'id' | 'createdAt'> = {
     instrument: 'MINI L NOKIA NORDNET FI24',

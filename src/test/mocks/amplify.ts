@@ -17,5 +17,6 @@ export const makeDataClient = () => ({
     models: {
         Favourite: makeModel(),
         UserSettings: makeModel(),
+        Trade: makeModel(),
     },
 })
