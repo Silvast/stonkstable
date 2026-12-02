@@ -349,7 +349,107 @@ export function parseNordnetOrderDetails(text: string): ParseResult {
   return { ok: true, order, warnings };
 }
 
-/** Reads either the pasted web confirmation or the app's order details screen. */
+/* ---------- the app's order confirmation: "Osto: NAME", Hinta, Transaktiokulu ---------- */
+
+type AppLabel = 'account' | 'type' | 'quantity' | 'price' | 'sum' | 'validity' | 'commission' | 'total';
+
+const APP_LABELS: [AppLabel, RegExp][] = [
+  ['type', /^toimeksiantotyyppi\b/],
+  ['commission', /^(transaktiokulu|valityspalkkio)\b/],
+  ['quantity', /^maara\b/],
+  ['price', /^hinta\b/],
+  ['sum', /^summa\b/],
+  ['validity', /^voimassa\b/],
+  ['total', /^yhteensa\b/],
+  ['account', /^tili\b/],
+];
+
+/** The heading line: "Osto: NAME" or "Myynti: NAME". */
+const APP_HEADING = /^(osto|myynti|osta|myy)\s*:/;
+
+/** OCR reads the chevron or badge after the name as "2)", ">" or "›": drop such short trailing tokens. */
+function cleanInstrument(name: string): string {
+  const words = name.replace(/\s+/g, ' ').trim().split(' ');
+  while (words.length > 1 && /^(\d{1,2}[)\]]|[^\p{L}\p{N}]+)$/u.test(words[words.length - 1])) words.pop();
+  return words.join(' ').trim();
+}
+
+export function isAppConfirmationText(text: string): boolean {
+  return normalisePaste(text).some(line => APP_HEADING.test(fold(line)));
+}
+
+/**
+ * Parses the Nordnet app's order confirmation, typically read from a screenshot:
+ * "Osto: NAME", then Tili, Toimeksiantotyyppi, Määrä, Hinta, Summa, Voimassa,
+ * Transaktiokulu and Yhteensä, each with its value on the same line.
+ */
+export function parseNordnetAppConfirmation(text: string): ParseResult {
+  const values: Partial<Record<AppLabel, string>> = {};
+  let side: 'buy' | 'sell' | undefined;
+  let instrument = '';
+
+  for (const line of normalisePaste(text)) {
+    const original = line.replace(/\s+/g, ' ').trim();
+    const folded = fold(original);
+    const heading = folded.match(APP_HEADING);
+    if (heading && !side) {
+      side = heading[1].startsWith('os') ? 'buy' : 'sell';
+      instrument = cleanInstrument(original.slice(heading[0].length));
+      continue;
+    }
+    const entry = APP_LABELS.find(([, pattern]) => pattern.test(folded));
+    if (!entry || values[entry[0]] !== undefined) continue;
+    const labelLength = (folded.match(entry[1]) as RegExpMatchArray)[0].length;
+    values[entry[0]] = original.slice(labelLength).replace(/^[\s:\u00b7-]+/, '').trim();
+  }
+
+  const quantity = parseFinnishNumber(values.quantity ?? '');
+  const price = values.price ? parseMoney(values.price) : null;
+  const commission = values.commission ? parseMoney(values.commission) : null;
+  const total = values.total ? parseMoney(values.total) : null;
+  const account = values.account ? cleanAccount(values.account) : undefined;
+
+  const partial: Partial<ParsedOrder> = {
+    ...(instrument ? { instrument } : {}),
+    ...(side ? { side } : {}),
+    ...(quantity !== null && quantity > 0 ? { quantity } : {}),
+    ...(price && price.value > 0 ? { price: price.value } : {}),
+    ...(price?.currency ? { currency: price.currency } : {}),
+    ...(values.type ? { orderType: values.type } : {}),
+    ...(account ? { account } : {}),
+    ...(commission ? { commission: Math.abs(commission.value) } : {}),
+    ...(total ? { total: total.value } : {}),
+  };
+
+  const missing: MissingField[] = [];
+  if (!partial.instrument) missing.push('instrument');
+  if (!partial.side) missing.push('side');
+  if (!partial.quantity) missing.push('quantity');
+  if (!partial.price) missing.push('price');
+  if (missing.length > 0) return { ok: false, missing, partial };
+
+  const order: ParsedOrder = {
+    side: partial.side as 'buy' | 'sell',
+    instrument: partial.instrument as string,
+    quantity: partial.quantity as number,
+    price: partial.price as number,
+    currency: partial.currency ?? 'EUR',
+    commission: partial.commission ?? 0,
+    ...(partial.account ? { account: partial.account } : {}),
+    ...(partial.orderType ? { orderType: partial.orderType } : {}),
+    ...(total ? { total: total.value } : {}),
+  };
+
+  const warnings: string[] = [];
+  const gross = order.quantity * order.price;
+  const expectedTotal = order.side === 'buy' ? gross + order.commission : gross - order.commission;
+  if (total && Math.abs(total.value - expectedTotal) > 0.01) warnings.push(TOTAL_MISMATCH);
+  return { ok: true, order, warnings };
+}
+
+/** Reads the pasted web confirmation, the app's confirmation or the app's order details screen. */
 export function parseNordnetText(text: string): ParseResult {
-  return isOrderDetailsText(text) ? parseNordnetOrderDetails(text) : parseNordnetOrder(text);
+  if (isOrderDetailsText(text)) return parseNordnetOrderDetails(text);
+  if (isAppConfirmationText(text)) return parseNordnetAppConfirmation(text);
+  return parseNordnetOrder(text);
 }
