@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseNordnetOrder, parseFinnishNumber } from './nordnetParser'
+import { parseNordnetOrder, parseNordnetText, parseFinnishNumber } from './nordnetParser'
 
 const SAMPLE = `Vahvista toimeksianto
 Vahvista alla olevat tiedot, jotta arvot ovat varmasti oikeat
@@ -180,3 +180,89 @@ describe('parseFinnishNumber', () => {
     })
 })
 
+
+// Tesseract output for two overlapping screenshots of the app's order details screen
+const SCREENSHOT_TOP = `<
+Toimeksiannon tiedot
+Osta - 2.12.2026
+Nimi T SHRT NVIDIA NORDNET FI25
+Kuvaus T SHRT NVIDIA NORDNET FI25
+Tili (A01) Uusi nousu
+Toimeksiantotyyppi Limit
+Määrä 173
+Toimeksiantohinta 2,51 EUR
+Voimassaolo 2.12.2026
+Toteutunut (kpl) 173
+Tatotimiat (%) 10N0%
+Tätä tilausta ei voi muokata tai poistaa.
+Yleisnäkymä Seurantalistat Etsi Fiidi Markkina`
+
+const SCREENSHOT_BOTTOM = `<
+Toimeksiantohinta 2,51 EUR
+Voimassaolo 2.12.2026
+Toteutunut (kpl) 173
+Toteutunut (%) 100%
+Toteutunut keskihinta 2,50 EUR w
+Tila Valmis
+Toimeksiannon ID 700466583
+Päivitetty 2.12.2026 - 12.29
+Tätä tilausta ei voi muokata tai poistaa.`
+
+describe('parseNordnetText with the app order details screen', () => {
+    it('reads both screenshots and prefers the executed average price', () => {
+        const result = parseNordnetText(`${SCREENSHOT_TOP}\n\n${SCREENSHOT_BOTTOM}`)
+        if (!result.ok) throw new Error(`missing ${result.missing.join(', ')}`)
+
+        expect(result.order).toEqual({
+            side: 'buy',
+            instrument: 'T SHRT NVIDIA NORDNET FI25',
+            account: 'Uusi nousu',
+            orderType: 'Limit',
+            quantity: 173,
+            price: 2.5,
+            currency: 'EUR',
+            commission: 0,
+            validUntil: '2026-12-02',
+            date: '2026-12-02',
+        })
+        expect(result.warnings).toEqual(['The screenshot does not show the commission: add it if you paid one'])
+    })
+
+    it('falls back to the order price and says so when only the top screenshot is given', () => {
+        const result = parseNordnetText(SCREENSHOT_TOP)
+        if (!result.ok) throw new Error('expected to parse')
+        expect(result.order.price).toBe(2.51)
+        expect(result.warnings[0]).toMatch(/Toteutunut keskihinta/)
+    })
+
+    it('reads a sell, the commission and labels that lost their diacritics', () => {
+        const result = parseNordnetText(`Myy · 5.1.2027
+Nimi MINI L NOKIA NORDNET FI24
+Maara 200
+Toteutunut keskihinta 1,92 EUR
+Valityspalkkio 3,00 EUR
+Tila Valmis`)
+        if (!result.ok) throw new Error('expected to parse')
+        expect(result.order).toMatchObject({ side: 'sell', quantity: 200, price: 1.92, commission: 3, date: '2027-01-05' })
+        expect(result.warnings).toEqual([])
+    })
+
+    it('warns when the order is not filled', () => {
+        const result = parseNordnetText(`Osta · 2.12.2026\nNimi ABC\nMäärä 10\nToimeksiantohinta 1,00 EUR\nToteutunut keskihinta 1,00 EUR\nTila Peruttu`)
+        if (!result.ok) throw new Error('expected to parse')
+        expect(result.warnings).toContain('The order status is "Peruttu", not Valmis')
+    })
+
+    it('reports what is missing from the bottom screenshot alone', () => {
+        const result = parseNordnetText(SCREENSHOT_BOTTOM)
+        expect(result.ok).toBe(false)
+        if (!result.ok) {
+            expect(result.missing).toEqual(['instrument', 'side'])
+            expect(result.partial).toMatchObject({ quantity: 173, price: 2.5, date: '2026-12-02' })
+        }
+    })
+
+    it('still reads the pasted web confirmation', () => {
+        expect(parseNordnetText(SAMPLE)).toEqual(parseNordnetOrder(SAMPLE))
+    })
+})

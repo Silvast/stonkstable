@@ -1,6 +1,8 @@
 import { generateClient } from 'aws-amplify/data';
 import type { Schema } from '../../amplify/data/resource';
 import { unwrap } from './amplify';
+import type { TradeGoal } from './trades';
+import { parseStoredGoal } from './tradesStorage';
 
 const client = () => generateClient<Schema>();
 
@@ -17,5 +19,33 @@ export async function saveCloudApiKey(apiKey: string): Promise<void> {
     unwrap(await userSettings.update({ id: existing.id, eodhdApiKey: apiKey }));
   } else {
     unwrap(await userSettings.create({ eodhdApiKey: apiKey }));
+  }
+}
+
+export async function loadCloudTradeGoal(): Promise<TradeGoal | null> {
+  const [settings] = unwrap(await client().models.UserSettings.list());
+  if (!settings) return null;
+  return parseStoredGoal({
+    amount: settings.tradeGoalAmount,
+    type: settings.tradeGoalType,
+    since: settings.tradeGoalSince,
+    label: settings.tradeGoalLabel,
+  });
+}
+
+export async function saveCloudTradeGoal(goal: TradeGoal | null): Promise<void> {
+  const userSettings = client().models.UserSettings;
+  const [existing] = unwrap(await userSettings.list());
+  const fields = {
+    tradeGoalAmount: goal?.amount ?? null,
+    tradeGoalType: goal?.type ?? null,
+    tradeGoalSince: goal?.since ?? null,
+    tradeGoalLabel: goal?.label ?? null,
+  };
+
+  if (existing) {
+    unwrap(await userSettings.update({ id: existing.id, ...fields }));
+  } else if (goal) {
+    unwrap(await userSettings.create(fields));
   }
 }

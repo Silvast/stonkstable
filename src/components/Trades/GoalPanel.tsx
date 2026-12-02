@@ -2,8 +2,9 @@ import React, { useState } from 'react'
 import { Box, Button, Stack, TextField, Typography } from '@mui/material'
 import dayjs from 'dayjs'
 import Panel from '../common/Panel'
+import SegmentedControl from '../common/SegmentedControl'
 import { useTrades } from '../../context/TradesContext'
-import { formatMoney, formatPercent, formatSignedMoney, summary } from '../../utils/trades'
+import { formatGoal, formatMoney, formatPercent, formatSignedMoney, isPercentGoal, summary } from '../../utils/trades'
 import { mono, tokens } from '../../theme'
 
 interface GoalPanelProps {
@@ -52,9 +53,15 @@ const GoalProgressBar = ({ realised, projected, amount }: { realised: number; pr
     )
 }
 
+type GoalUnit = '€' | '%'
+const GOAL_UNITS: readonly GoalUnit[] = ['€', '%']
+
+const toneOf = (value: number | null) => (value === null || value === 0 ? undefined : value > 0 ? 'up' : 'down')
+
 const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
     const { trades, goal, setGoal } = useTrades()
     const [amount, setAmount] = useState('')
+    const [unit, setUnit] = useState<GoalUnit>('€')
     const totals = summary(trades, goal)
 
     if (!goal) {
@@ -62,16 +69,19 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
             <Panel sx={{ p: 2.5, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 1.5 }}>
                 <Box>
                     <Typography variant="h2">Set a goal</Typography>
-                    <Typography variant="body2" color="text.secondary">How much do you want to make with these trades?</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                        A total in euros, or a percent you want to make on each trade.
+                    </Typography>
                 </Box>
                 <Box component="form" onSubmit={event => {
                     event.preventDefault()
                     const value = Number(amount.replace(',', '.'))
                     if (!Number.isFinite(value) || value <= 0) return
-                    setGoal({ amount: value, currency: 'EUR' })
-                }} sx={{ display: 'flex', alignItems: 'flex-end', gap: 1.25 }}>
+                    setGoal({ amount: value, currency: 'EUR', ...(unit === '%' ? { type: 'percent' as const } : {}) })
+                }} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 1.25 }}>
+                    <SegmentedControl label="Goal type" options={GOAL_UNITS} value={unit} onChange={setUnit} />
                     <TextField
-                        label="Goal amount"
+                        label={unit === '%' ? 'Percent per trade' : 'Goal amount'}
                         value={amount}
                         onChange={event => setAmount(event.target.value)}
                         inputProps={{ inputMode: 'decimal' }}
@@ -79,6 +89,56 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
                     />
                     <Button type="submit" variant="contained">Save goal</Button>
                 </Box>
+            </Panel>
+        )
+    }
+
+    const averageTile = (
+        <KpiTile label="Average per trade" value={formatPercent(totals.averagePct)} tone={toneOf(totals.averagePct)} />
+    )
+
+    if (isPercentGoal(goal)) {
+        const average = totals.averagePct
+        return (
+            <Panel sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                    <Box>
+                        <Typography sx={{ fontWeight: 600 }}>{goal.label ?? `Make ${formatGoal(goal)}`}</Typography>
+                        {goal.since && (
+                            <Typography variant="caption" component="div" color="text.secondary">
+                                {`since ${dayjs(goal.since).format('D MMM YYYY')}`}
+                            </Typography>
+                        )}
+                    </Box>
+                    <Button size="small" onClick={onEditGoal}>Edit goal</Button>
+                </Box>
+
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 1 }}>
+                    <Box
+                        component="span"
+                        sx={{ ...mono, fontSize: 30, fontWeight: 500, color: average === null ? tokens.text : average > 0 ? tokens.up : average < 0 ? tokens.down : tokens.text }}
+                    >
+                        {formatPercent(average)}
+                    </Box>
+                    <Typography variant="body2" color="text.secondary">
+                        {average === null ? 'average per trade once you close one' : `average per trade · goal ${formatPercent(goal.amount / 100)}`}
+                    </Typography>
+                </Box>
+
+                <GoalProgressBar realised={(average ?? 0) * 100} projected={(average ?? 0) * 100} amount={goal.amount} />
+
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fit, minmax(160px, 1fr))' }, gap: 1.5 }}>
+                    <KpiTile label="Reached goal" value={totals.closedCount === 0 && average === null ? '—' : `${totals.hitTarget} of ${totals.closedCount}`} />
+                    <KpiTile label="Realised" value={formatSignedMoney(totals.realised)} tone={toneOf(totals.realised)} />
+                    <KpiTile label="Win rate" value={totals.closedCount === 0 ? '—' : `${totals.wins} of ${totals.closedCount}`} />
+                    <KpiTile label="Closed trades" value={`${totals.closedCount}`} />
+                </Box>
+
+                {totals.excludedCurrencies.length > 0 && (
+                    <Typography variant="caption" color="text.secondary">
+                        {`Euro amounts leave out ${totals.excludedCurrencies.join(', ')} trades. Percentages include them.`}
+                    </Typography>
+                )}
             </Panel>
         )
     }
@@ -121,7 +181,7 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
                     tone={totals.openPnl > 0 ? 'up' : totals.openPnl < 0 ? 'down' : undefined}
                 />
                 <KpiTile label="Win rate" value={totals.closedCount === 0 ? '—' : `${totals.wins} of ${totals.closedCount}`} />
-                <KpiTile label="Closed trades" value={`${totals.closedCount}`} />
+                {averageTile}
             </Box>
 
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>

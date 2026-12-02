@@ -4,7 +4,7 @@ import { makeDataClient, okResult, errorResult } from '../test/mocks/amplify'
 const generateClient = vi.hoisted(() => vi.fn())
 vi.mock('aws-amplify/data', () => ({ generateClient }))
 
-import { loadCloudApiKey, saveCloudApiKey } from './settingsCloud'
+import { loadCloudApiKey, saveCloudApiKey, loadCloudTradeGoal, saveCloudTradeGoal } from './settingsCloud'
 
 describe('settingsCloud', () => {
     let settings: ReturnType<typeof makeDataClient>['models']['UserSettings']
@@ -66,6 +66,40 @@ describe('settingsCloud', () => {
             settings.update.mockReturnValueOnce(errorResult())
 
             await expect(saveCloudApiKey('new')).rejects.toThrow('Not Authorized')
+        })
+    })
+
+    describe('trade goal', () => {
+        it('reads a percent goal back from the settings row', async () => {
+            settings.list.mockReturnValueOnce(okResult([{ id: 's1', tradeGoalAmount: 5, tradeGoalType: 'percent', tradeGoalSince: null, tradeGoalLabel: null }]))
+
+            expect(await loadCloudTradeGoal()).toEqual({ amount: 5, currency: 'EUR', type: 'percent' })
+        })
+
+        it('returns null when no goal is saved', async () => {
+            settings.list.mockReturnValueOnce(okResult([{ id: 's1', eodhdApiKey: 'k', tradeGoalAmount: null }]))
+
+            expect(await loadCloudTradeGoal()).toBeNull()
+        })
+
+        it('updates the existing row and clears the goal fields on removal', async () => {
+            settings.list.mockReturnValueOnce(okResult([{ id: 's1', eodhdApiKey: 'k' }]))
+            settings.update.mockReturnValueOnce(okResult({}))
+
+            await saveCloudTradeGoal(null)
+
+            expect(settings.update).toHaveBeenCalledWith({ id: 's1', tradeGoalAmount: null, tradeGoalType: null, tradeGoalSince: null, tradeGoalLabel: null })
+        })
+
+        it('creates a row only when there is a goal to save', async () => {
+            settings.list.mockReturnValue(okResult([]))
+            settings.create.mockReturnValueOnce(okResult({}))
+
+            await saveCloudTradeGoal(null)
+            expect(settings.create).not.toHaveBeenCalled()
+
+            await saveCloudTradeGoal({ amount: 1000, currency: 'EUR' })
+            expect(settings.create).toHaveBeenCalledWith(expect.objectContaining({ tradeGoalAmount: 1000, tradeGoalType: null }))
         })
     })
 })
