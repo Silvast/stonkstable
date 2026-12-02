@@ -22,7 +22,12 @@ vi.mock('../context/AuthContext', async () => {
     }
 })
 
-const settings = vi.hoisted(() => ({ loadCloudApiKey: vi.fn(), saveCloudApiKey: vi.fn() }))
+const settings = vi.hoisted(() => ({
+    loadCloudApiKey: vi.fn(),
+    saveCloudApiKey: vi.fn(),
+    loadCloudTradeGoal: vi.fn().mockResolvedValue(null),
+    saveCloudTradeGoal: vi.fn().mockResolvedValue(undefined),
+}))
 vi.mock('../utils/settingsCloud', () => settings)
 
 const cloud = vi.hoisted(() => ({
@@ -31,6 +36,12 @@ const cloud = vi.hoisted(() => ({
     deleteCloudFavourites: vi.fn(),
 }))
 vi.mock('../utils/favouritesCloud', () => cloud)
+vi.mock('../utils/tradesCloud', () => ({
+    listCloudTrades: vi.fn().mockResolvedValue([]),
+    createCloudTrade: vi.fn(),
+    updateCloudTrade: vi.fn(),
+    deleteCloudTrades: vi.fn(),
+}))
 
 import { render } from '../test/utils/testHelpers'
 import Settings from './Settings'

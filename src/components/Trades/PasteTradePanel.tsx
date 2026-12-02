@@ -9,6 +9,7 @@ import { ParsedOrder, parseNordnetText } from '../../utils/nordnetParser'
 import { OcrProgress, readScreenshots } from '../../utils/screenshotOcr'
 import { formatMoney, todayIso } from '../../utils/trades'
 import { mono, tokens } from '../../theme'
+import { useSessionState } from '../../utils/useSessionState'
 
 interface PasteTradePanelProps {
     /** changing this scrolls to the paste box and focuses it */
@@ -54,14 +55,15 @@ const toNumber = (text: string): number | null => {
 
 const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.ReactElement => {
     const { addTrade, closeTrade, findOpenMatch, removeTrade } = useTrades();
-    const [text, setText] = useState('');
-    const [draft, setDraft] = useState<Draft>(emptyDraft);
+    const [text, setText] = useSessionState('stonkstable:tradeDraft:text', () => '');
+    const [draft, setDraft] = useSessionState<Draft>('stonkstable:tradeDraft:fields', emptyDraft);
     const [asNewPosition, setAsNewPosition] = useState(false);
     const pasteRef = useRef<HTMLTextAreaElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
     const [ocr, setOcr] = useState<OcrProgress | null>(null);
     const [ocrError, setOcrError] = useState('');
     const [dragging, setDragging] = useState(false);
+    const instrumentRef = useRef<HTMLInputElement>(null);
 
     const parsed = useMemo(() => (text.trim() === '' ? null : parseNordnetText(text)), [text]);
 
@@ -100,11 +102,15 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
         void readImages(Array.from(event.dataTransfer?.files ?? []));
     };
 
+    // a draft restored after a remount keeps its edits instead of being re-filled from the same paste
+    const filledFrom = useRef(text);
     useEffect(() => {
+        if (text === filledFrom.current) return;
+        filledFrom.current = text;
         if (!parsed) return;
         setDraft(parsed.ok ? draftFrom(parsed.order) : draftFrom(parsed.partial));
         setAsNewPosition(false);
-    }, [parsed]);
+    }, [parsed, text, setDraft]);
 
     useEffect(() => {
         if (!focusSignal) return;
@@ -251,11 +257,12 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
 
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
                 <TextField
+                    inputRef={instrumentRef}
                     label="Instrument"
                     value={draft.instrument}
                     onChange={set('instrument')}
                     error={missing.includes('instrument')}
-                    sx={{ flex: '2 1 240px' }}
+                    sx={{ flex: { sm: '2 1 240px' } }}
                 />
                 <TextField
                     label="Quantity"
@@ -263,7 +270,7 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
                     onChange={set('quantity')}
                     error={missing.includes('quantity')}
                     inputProps={{ inputMode: 'numeric' }}
-                    sx={{ flex: '1 1 120px' }}
+                    sx={{ flex: { sm: '1 1 120px' } }}
                 />
                 <TextField
                     label="Price per unit"
@@ -271,14 +278,14 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
                     onChange={set('price')}
                     error={missing.includes('price')}
                     inputProps={{ inputMode: 'decimal' }}
-                    sx={{ flex: '1 1 150px' }}
+                    sx={{ flex: { sm: '1 1 150px' } }}
                 />
                 <TextField
                     label="Commission"
                     value={draft.commission}
                     onChange={set('commission')}
                     inputProps={{ inputMode: 'decimal' }}
-                    sx={{ flex: '1 1 130px' }}
+                    sx={{ flex: { sm: '1 1 130px' } }}
                 />
                 <TextField
                     label={closesPosition ? 'Sold on' : 'Date'}
@@ -286,7 +293,7 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
                     value={draft.date}
                     onChange={set('date')}
                     InputLabelProps={{ shrink: true }}
-                    sx={{ flex: '1 1 170px' }}
+                    sx={{ flex: { sm: '1 1 170px' } }}
                 />
             </Stack>
 
@@ -302,7 +309,7 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
                     component="button"
                     type="button"
                     underline="hover"
-                    onClick={() => { setText(''); setDraft(emptyDraft()); setAsNewPosition(false); }}
+                    onClick={() => { setText(''); setAsNewPosition(false); instrumentRef.current?.focus(); }}
                     sx={{ ml: 'auto', fontSize: 13 }}
                 >
                     Enter manually

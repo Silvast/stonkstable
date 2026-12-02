@@ -13,7 +13,18 @@ vi.mock('../../context/AuthContext', async () => {
     }
 })
 
-vi.mock('../../utils/settingsCloud', () => ({ loadCloudApiKey: vi.fn().mockResolvedValue(null), saveCloudApiKey: vi.fn() }))
+vi.mock('../../utils/settingsCloud', () => ({
+    loadCloudApiKey: vi.fn().mockResolvedValue(null),
+    saveCloudApiKey: vi.fn(),
+    loadCloudTradeGoal: vi.fn().mockResolvedValue(null),
+    saveCloudTradeGoal: vi.fn(),
+}))
+vi.mock('../../utils/tradesCloud', () => ({
+    listCloudTrades: vi.fn().mockResolvedValue([]),
+    createCloudTrade: vi.fn(),
+    updateCloudTrade: vi.fn(),
+    deleteCloudTrades: vi.fn(),
+}))
 vi.mock('../../utils/favouritesCloud', () => ({
     listCloudFavourites: vi.fn().mockResolvedValue([]),
     createCloudFavourite: vi.fn(),
