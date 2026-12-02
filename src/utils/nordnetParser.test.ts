@@ -266,3 +266,43 @@ Tila Valmis`)
         expect(parseNordnetText(SAMPLE)).toEqual(parseNordnetOrder(SAMPLE))
     })
 })
+
+describe('parseNordnetText with the app order confirmation', () => {
+    const APP_BUY = `Osto: TSHRT AMD NORDNET FI25 2)
+Tili Uusi nousu
+Toimeksiantotyyppi Limit
+Määrä 29
+Hinta 16,23 EUR
+Summa 470,67 EUR
+Voimassa 2.12.
+Transaktiokulu 0,00 EUR
+Yhteensä 470,67 EUR`
+
+    it('reads the instrument from the Osto line, the price from Hinta and the commission from Transaktiokulu', () => {
+        const result = parseNordnetText(APP_BUY)
+        if (!result.ok) throw new Error(`missing ${result.missing.join(', ')}`)
+        expect(result.order).toEqual({
+            side: 'buy',
+            instrument: 'TSHRT AMD NORDNET FI25',
+            account: 'Uusi nousu',
+            orderType: 'Limit',
+            quantity: 29,
+            price: 16.23,
+            currency: 'EUR',
+            commission: 0,
+            total: 470.67,
+        })
+        expect(result.warnings).toEqual([])
+    })
+
+    it('reads a sell with a commission and a chevron after the name', () => {
+        const result = parseNordnetText(`Myynti: MINI L NOKIA NORDNET FI24 ›
+Määrä 200
+Hinta 1,92 EUR
+Transaktiokulu 3,00 EUR
+Yhteensä 381,00 EUR`)
+        if (!result.ok) throw new Error('expected to parse')
+        expect(result.order).toMatchObject({ side: 'sell', instrument: 'MINI L NOKIA NORDNET FI24', quantity: 200, price: 1.92, commission: 3, total: 381 })
+        expect(result.warnings).toEqual([])
+    })
+})
