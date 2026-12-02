@@ -5,6 +5,18 @@ import PasteTradePanel from './PasteTradePanel'
 import { loadTrades, saveTrades } from '../../utils/tradesStorage'
 import type { Trade } from '../../utils/trades'
 
+vi.mock('../../utils/screenshotOcr', () => ({
+    readScreenshots: vi.fn(async () => `Toimeksiannon tiedot
+Osta - 28.11.2026
+Nimi T SHRT NVIDIA NORDNET FI25
+Tili (A01) Uusi nousu
+Määrä 173
+Toimeksiantohinta 2,51 EUR
+Toteutunut (kpl) 173
+Toteutunut keskihinta 2,50 EUR
+Tila Valmis`),
+}))
+
 const SELL = `Vahvista toimeksianto
 * Instrumentti
 MINI L NOKIA NORDNET FI24
@@ -41,5 +53,24 @@ describe('PasteTradePanel', () => {
         const trades = loadTrades()
         expect(trades.find(trade => trade.close)?.quantity).toBe(100)
         expect(trades.find(trade => !trade.close)?.quantity).toBe(100)
+    })
+
+    it('fills the form from an uploaded screenshot and saves it after review', async () => {
+        const user = userEvent.setup()
+        render(<PasteTradePanel onSaved={vi.fn()} />)
+
+        const file = new File(['png'], 'IMG_1833.png', { type: 'image/png' })
+        await user.upload(screen.getByTestId('screenshot-input'), file)
+
+        expect(await screen.findByDisplayValue('T SHRT NVIDIA NORDNET FI25')).toBeInTheDocument()
+        expect(screen.getByLabelText('Quantity')).toHaveValue('173')
+        expect(screen.getByLabelText('Price per unit')).toHaveValue('2.5')
+        expect(screen.getByLabelText('Date')).toHaveValue('2026-11-28')
+
+        await user.type(screen.getByLabelText('Commission'), '3')
+        await user.click(screen.getByRole('button', { name: 'Save' }))
+
+        const saved = loadTrades().find(trade => trade.instrument === 'T SHRT NVIDIA NORDNET FI25')
+        expect(saved).toMatchObject({ quantity: 173, open: { price: 2.5, commission: 3, date: '2026-11-28' } })
     })
 })

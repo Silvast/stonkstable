@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Box, Button, Link, Stack, TextField, Typography } from '@mui/material'
+import { Box, Button, LinearProgress, Link, Stack, TextField, Typography } from '@mui/material'
+import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined'
 import dayjs from 'dayjs'
 import Panel from '../common/Panel'
 import { ToneChip } from '../common/Chips'
 import { useTrades } from '../../context/TradesContext'
-import { ParsedOrder, parseNordnetOrder } from '../../utils/nordnetParser'
+import { ParsedOrder, parseNordnetText } from '../../utils/nordnetParser'
+import { OcrProgress, readScreenshots } from '../../utils/screenshotOcr'
 import { formatMoney, todayIso } from '../../utils/trades'
 import { mono, tokens } from '../../theme'
 
@@ -39,7 +41,7 @@ const draftFrom = (order: Partial<ParsedOrder>): Draft => ({
     quantity: order.quantity !== undefined ? `${order.quantity}` : '',
     price: order.price !== undefined ? `${order.price}` : '',
     commission: order.commission !== undefined ? `${order.commission}` : '',
-    date: todayIso(),
+    date: order.date ?? todayIso(),
     currency: order.currency ?? 'EUR',
     ...(order.instrumentUrl ? { instrumentUrl: order.instrumentUrl } : {}),
     ...(order.account ? { account: order.account } : {}),
@@ -56,8 +58,47 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
     const [draft, setDraft] = useState<Draft>(emptyDraft);
     const [asNewPosition, setAsNewPosition] = useState(false);
     const pasteRef = useRef<HTMLTextAreaElement>(null);
+    const fileRef = useRef<HTMLInputElement>(null);
+    const [ocr, setOcr] = useState<OcrProgress | null>(null);
+    const [ocrError, setOcrError] = useState('');
+    const [dragging, setDragging] = useState(false);
 
-    const parsed = useMemo(() => (text.trim() === '' ? null : parseNordnetOrder(text)), [text]);
+    const parsed = useMemo(() => (text.trim() === '' ? null : parseNordnetText(text)), [text]);
+
+    const readImages = async (files: File[]) => {
+        const images = files.filter(file => file.type.startsWith('image/'));
+        if (images.length === 0 || ocr) return;
+        setOcrError('');
+        setOcr({ current: 1, total: images.length, progress: 0 });
+        try {
+            const recognised = await readScreenshots(images, setOcr);
+            if (recognised.trim() === '') setOcrError("Couldn't find any text in the screenshot.");
+            else setText(recognised);
+        } catch {
+            setOcrError("Couldn't read the screenshot. Check your connection (the first time downloads the text recognition model) and try again.");
+        } finally {
+            setOcr(null);
+        }
+    };
+
+    const onFilesChosen = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(event.target.files ?? []);
+        event.target.value = '';
+        void readImages(files);
+    };
+
+    const onPasteImage = (event: React.ClipboardEvent) => {
+        const files = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith('image/'));
+        if (files.length === 0) return;
+        event.preventDefault();
+        void readImages(files);
+    };
+
+    const onDrop = (event: React.DragEvent) => {
+        event.preventDefault();
+        setDragging(false);
+        void readImages(Array.from(event.dataTransfer?.files ?? []));
+    };
 
     useEffect(() => {
         if (!parsed) return;
@@ -87,6 +128,7 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
     };
 
     const clearAll = () => {
+        setOcrError('');
         setText('');
         setDraft(emptyDraft());
         setAsNewPosition(false);
@@ -116,13 +158,59 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
     const missing = parsed && !parsed.ok ? parsed.missing : [];
 
     return (
-        <Panel sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+        <Panel
+            sx={{
+                p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.75,
+                ...(dragging ? { outline: `2px dashed ${tokens.primary}`, outlineOffset: -6 } : {}),
+            }}
+            onDragOver={(event: React.DragEvent) => { event.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+        >
             <Box>
                 <Typography variant="h2">Add a trade</Typography>
                 <Typography variant="body2" color="text.secondary">
-                    Copy the confirmation from Nordnet, paste it here and save it as an open position.
+                    Paste the order confirmation from Nordnet, or upload screenshots of the order details
+                    (Toimeksiannon tiedot) from the app. Check the fields below before saving.
                 </Typography>
             </Box>
+
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
+                <Button
+                    variant="outlined"
+                    startIcon={<PhotoCameraOutlinedIcon />}
+                    onClick={() => fileRef.current?.click()}
+                    disabled={ocr !== null}
+                >
+                    Upload screenshots
+                </Button>
+                <Typography variant="caption" color="text.secondary">
+                    Read on your device, nothing is uploaded. Add both halves of a long order screen.
+                </Typography>
+                <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    hidden
+                    data-testid="screenshot-input"
+                    onChange={onFilesChosen}
+                />
+            </Box>
+
+            {ocr && (
+                <Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                        {ocr.total > 1 ? `Reading screenshot ${ocr.current} of ${ocr.total}…` : 'Reading screenshot…'}
+                    </Typography>
+                    <LinearProgress
+                        variant={ocr.progress > 0 ? 'determinate' : 'indeterminate'}
+                        value={((ocr.current - 1 + ocr.progress) / ocr.total) * 100}
+                    />
+                </Box>
+            )}
+
+            {ocrError && <Typography variant="body2" color="error">{ocrError}</Typography>}
 
             <TextField
                 inputRef={pasteRef}
@@ -132,6 +220,7 @@ const PasteTradePanel = ({ focusSignal, onSaved }: PasteTradePanelProps): React.
                 minRows={6}
                 value={text}
                 onChange={event => setText(event.target.value)}
+                onPaste={onPasteImage}
                 sx={{ '& .MuiInputBase-input': { ...mono, fontSize: 13, whiteSpace: 'pre-wrap' } }}
             />
 
