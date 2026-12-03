@@ -218,7 +218,8 @@ const fold = (text: string): string =>
 
 type DetailLabel =
   | 'id' | 'type' | 'orderPrice' | 'avgPrice' | 'filledQty' | 'filledPct' | 'validity'
-  | 'updated' | 'commission' | 'description' | 'name' | 'quantity' | 'account' | 'status';
+  | 'updated' | 'commission' | 'description' | 'name' | 'quantity' | 'account' | 'status'
+  | 'rate' | 'tradeDate' | 'sum';
 
 /** Tested in order against the folded start of each line, so longer labels come first. */
 const DETAIL_LABELS: [DetailLabel, RegExp][] = [
@@ -236,17 +237,26 @@ const DETAIL_LABELS: [DetailLabel, RegExp][] = [
   ['quantity', /^maara\b/],
   ['account', /^tili\b/],
   ['status', /^tila\b/],
+  // the transaction view (Osto · 2026-12-02): Kurssi, Summa and Kauppapäivä
+  ['rate', /^kurssi\b/],
+  ['tradeDate', /^kauppapaiva\b/],
+  ['sum', /^summa\b/],
 ];
 
-/** The header under the title: "Osta · 2.12.2026" or "Myy · 2.12.2026". */
-const HEADER = /^(osta|myy)\b\W*(\d{1,2})\.(\d{1,2})\.(\d{4})/;
+/**
+ * The header under the title: "Osta · 2.12.2026" / "Myy · 2.12.2026" on the order
+ * details screen, "Osto · 2026-12-02" / "Myynti · 2026-12-02" on the transaction view.
+ */
+const HEADER = /^(osta|osto|myy|myynti)\b[^\p{L}\d]*(\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{1,2}-\d{1,2})/u;
 
 const isoDate = (day: string, month: string, year: string): string =>
   `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 
 function firstDate(text: string | undefined): string | undefined {
-  const match = text?.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);
-  return match ? isoDate(match[1], match[2], match[3]) : undefined;
+  const finnish = text?.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);
+  if (finnish) return isoDate(finnish[1], finnish[2], finnish[3]);
+  const iso = text?.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+  return iso ? isoDate(iso[3], iso[2], iso[1]) : undefined;
 }
 
 /**
@@ -255,7 +265,7 @@ function firstDate(text: string | undefined): string | undefined {
  */
 export function isOrderDetailsText(text: string): boolean {
   const folded = fold(text);
-  return /toimeksiannon tiedot|toteutunut keskihinta|toteutunut ?\(k/.test(folded)
+  return /toimeksiannon tiedot|toteutunut keskihinta|toteutunut ?\(k|(^|\n)kurssi\b|(^|\n)kauppapaiva\b/m.test(folded)
     || normalisePaste(text).some(line => HEADER.test(fold(line)));
 }
 
@@ -294,7 +304,7 @@ export function parseNordnetOrderDetails(text: string): ParseResult {
   }
 
   const instrument = (values.name || values.description || '').trim();
-  const side = header ? (header[1] === 'osta' ? 'buy' : 'sell') : undefined;
+  const side = header ? (header[1].startsWith('os') ? 'buy' : 'sell') : undefined;
 
   const filled = parseFinnishNumber(values.filledQty ?? '');
   const ordered = parseFinnishNumber(values.quantity ?? '');
@@ -302,12 +312,22 @@ export function parseNordnetOrderDetails(text: string): ParseResult {
 
   const average = values.avgPrice ? parseMoney(values.avgPrice) : null;
   const orderPrice = values.orderPrice ? parseMoney(values.orderPrice) : null;
-  const price = average && average.value > 0 ? average : orderPrice;
-  const commission = values.commission ? parseMoney(values.commission) : null;
+  const rate = values.rate ? parseMoney(values.rate) : null;
+  const executed = [average, rate].find(money => money && money.value > 0) ?? null;
+  const price = executed ?? orderPrice;
+  let commission = values.commission ? parseMoney(values.commission) : null;
+  // the transaction view has no commission row, but Summa is quantity × price plus (buy) or minus (sell) it
+  const sum = values.sum ? parseMoney(values.sum) : null;
 
-  const date = header ? isoDate(header[2], header[3], header[4]) : firstDate(values.updated);
+  const date = (header ? firstDate(header[2]) : undefined) ?? firstDate(values.tradeDate) ?? firstDate(values.updated);
   const validUntil = firstDate(values.validity);
   const account = values.account ? cleanAccount(values.account) : undefined;
+
+  if (!commission && sum && side && quantity !== null && quantity > 0 && executed) {
+    const gross = quantity * executed.value;
+    const implied = Math.round((side === 'buy' ? Math.abs(sum.value) - gross : gross - Math.abs(sum.value)) * 100) / 100;
+    if (implied >= 0 && implied <= gross * 0.05) commission = { value: implied, currency: sum.currency };
+  }
 
   const partial: Partial<ParsedOrder> = {
     ...(instrument ? { instrument } : {}),
@@ -330,7 +350,7 @@ export function parseNordnetOrderDetails(text: string): ParseResult {
   if (missing.length > 0) return { ok: false, missing, partial };
 
   const warnings: string[] = [];
-  if (!(average && average.value > 0)) warnings.push(USED_ORDER_PRICE);
+  if (!executed) warnings.push(USED_ORDER_PRICE);
   if (!commission) warnings.push(NO_COMMISSION);
   if (values.status && !/^valmis/.test(fold(values.status))) warnings.push(NOT_FILLED(values.status));
 
@@ -365,7 +385,7 @@ const APP_LABELS: [AppLabel, RegExp][] = [
 ];
 
 /** The heading line: "Osto: NAME" or "Myynti: NAME". */
-const APP_HEADING = /^(osto|myynti|osta|myy)\s*:/;
+const APP_HEADING = /^(osto|myynti|osta|myy)\s*:(?!\s*\d)/;
 
 /** OCR reads the chevron or badge after the name as "2)", ">" or "›": drop such short trailing tokens. */
 function cleanInstrument(name: string): string {
