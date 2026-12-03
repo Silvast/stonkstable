@@ -306,3 +306,53 @@ Yhteensä 381,00 EUR`)
         expect(result.warnings).toEqual([])
     })
 })
+
+describe('parseNordnetText with the app transaction view', () => {
+    // Tesseract output for one screenshot of a transaction (Osto · 2026-12-02)
+    const TRANSACTION = `10.07 & = a
+<
+-471 EUR ()
+Osto : 2026-12-02 *
+Nimi T SHRT AMD NORDNET FI25
+Kuvaus T SHRT AMD NORDNET FI25
+Tili (A01) Uusi nousu
+Määrä 29
+Kurssi 16,23 EUR
+Summa —-470,67 EUR
+Saldo 2,24 EUR
+Kirjauspäivä 2026-12-02
+Kauppapäivä 2026-12-02
+Maksupäivä 2026-12-04
+PP maansa aN
+m 035 G& 4
+Yleisnäkymä — Seurantalistat Etsi
+Fiidi Markkina
+Vie`
+
+    it('reads the instrument from Nimi, the price from Kurssi and the commission from Summa', () => {
+        const result = parseNordnetText(TRANSACTION)
+        if (!result.ok) throw new Error(`missing ${result.missing.join(', ')}`)
+        expect(result.order).toEqual({
+            side: 'buy',
+            instrument: 'T SHRT AMD NORDNET FI25',
+            account: 'Uusi nousu',
+            quantity: 29,
+            price: 16.23,
+            currency: 'EUR',
+            commission: 0,
+            date: '2026-12-02',
+        })
+        expect(result.warnings).toEqual([])
+    })
+
+    it('reads a sell and works the commission out of Summa', () => {
+        const result = parseNordnetText(`Myynti · 2026-12-05
+Nimi T SHRT AMD NORDNET FI25
+Määrä 29
+Kurssi 17,00 EUR
+Summa 490,00 EUR
+Kauppapäivä 2026-12-05`)
+        if (!result.ok) throw new Error('expected to parse')
+        expect(result.order).toMatchObject({ side: 'sell', quantity: 29, price: 17, commission: 3, date: '2026-12-05' })
+    })
+})
