@@ -20,7 +20,7 @@ import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import dayjs from 'dayjs'
 import Panel from '../common/Panel'
 import { useTrades } from '../../context/TradesContext'
-import { Trade, daysBetween, formatMoney, formatPercent, formatSignedMoney, isEuro, realisedPnl, realisedPct } from '../../utils/trades'
+import { Trade, afterTax, daysBetween, formatMoney, formatPercent, formatSignedMoney, isEuro, realisedPnl, realisedPct } from '../../utils/trades'
 import { mono, tokens } from '../../theme'
 
 interface ClosedTradesProps {
@@ -47,6 +47,11 @@ const Pnl = ({ trade }: { trade: Trade }) => {
         <Box sx={{ ...mono, color: pnl > 0 ? tokens.up : pnl < 0 ? tokens.down : tokens.text }}>
             <Box component="span">{formatSignedMoney(pnl, trade.currency)}</Box>
             <Box component="span" sx={{ fontSize: 12 }}>{formatPercent(realisedPct(trade))}</Box>
+            {pnl > 0 && (
+                <Box component="span" sx={{ display: 'block', fontSize: 11, color: tokens.textSecondary }}>
+                    {`after tax ${formatSignedMoney(afterTax(pnl), trade.currency)}`}
+                </Box>
+            )}
         </Box>
     );
 };

@@ -48,9 +48,39 @@ describe('GoalPanel', () => {
 
         expect(screen.getByText('Make 1,000.00 €')).toBeInTheDocument()
         expect(screen.getByText('since 1 Oct 2026')).toBeInTheDocument()
-        expect(screen.getByText('of 1,000.00 € · +6.0%')).toBeInTheDocument()
+        expect(screen.getByText('of 1,000.00 € · +6.0% · +42.00 € after tax')).toBeInTheDocument()
         expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '6')
         expect(screen.getByText('1 of 1')).toBeInTheDocument()
+    })
+
+    it('shows the realised profit after 30 % tax on each winning trade', () => {
+        saveTradeGoal({ amount: 1000, currency: 'EUR' })
+        saveTrades([
+            trade({ close: { price: 1.92, commission: 0, date: '2026-10-16' } }), // +60
+            trade({ id: 'loss', close: { price: 1.52, commission: 0, date: '2026-10-17' } }), // −20
+        ])
+        renderPanel()
+
+        // 60 × 0.7 − 20
+        expect(tile('Realised')).toHaveTextContent('after tax +22.00 €')
+        expect(screen.getByText(/· \+22\.00 € after tax/)).toBeInTheDocument()
+    })
+
+    it('shows the average per trade after tax for a percent goal', () => {
+        saveTradeGoal({ amount: 5, currency: 'EUR', type: 'percent' })
+        saveTrades([trade({ close: { price: 1.701, commission: 0, date: '2026-10-16' } })]) // +5 %
+        renderPanel()
+
+        expect(tile('Realised')).toHaveTextContent('+16.20 €after tax +11.34 €')
+        expect(screen.getByText(/average per trade · \+3\.5% after tax · goal \+5\.0%/)).toBeInTheDocument()
+    })
+
+    it('adds no tax line to a loss', () => {
+        saveTradeGoal({ amount: 1000, currency: 'EUR' })
+        saveTrades([trade({ close: { price: 1.52, commission: 0, date: '2026-10-17' } })])
+        renderPanel()
+
+        expect(screen.queryByText(/after tax/)).not.toBeInTheDocument()
     })
 
     it('projects the open positions with a price now', () => {
@@ -126,7 +156,7 @@ describe('GoalPanel with a percent goal', () => {
         renderPanel()
 
         expect(screen.getByText('+5.0%')).toBeInTheDocument()
-        expect(screen.getByText('average per trade · goal +5.0%')).toBeInTheDocument()
+        expect(screen.getByText('average per trade · +3.5% after tax · goal +5.0%')).toBeInTheDocument()
         expect(tile('Reached goal')).toHaveTextContent('1 of 2')
     })
 })
