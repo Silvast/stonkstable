@@ -4,21 +4,26 @@ import dayjs from 'dayjs'
 import Panel from '../common/Panel'
 import SegmentedControl from '../common/SegmentedControl'
 import { useTrades } from '../../context/TradesContext'
-import { formatGoal, formatMoney, formatPercent, formatSignedMoney, isPercentGoal, summary } from '../../utils/trades'
+import { CAPITAL_GAINS_TAX, afterTax, formatGoal, isEuro, formatMoney, formatPercent, formatSignedMoney, isPercentGoal, openPnl, summary } from '../../utils/trades'
 import { mono, tokens } from '../../theme'
 
 interface GoalPanelProps {
     onEditGoal: () => void
 }
 
-const KpiTile = ({ label, value, tone }: { label: string; value: string; tone?: 'up' | 'down' }) => (
+const KpiTile = ({ label, value, tone, note }: { label: string; value: string; tone?: 'up' | 'down'; note?: string }) => (
     <Box sx={{ px: 2, py: 1.75, border: `1px solid ${tokens.border}`, borderRadius: '12px' }}>
         <Typography variant="caption" component="div" color="text.secondary">{label}</Typography>
         <Box sx={{ ...mono, mt: 0.5, fontSize: 20, fontWeight: 500, color: tone === 'up' ? tokens.up : tone === 'down' ? tokens.down : tokens.text }}>
             {value}
         </Box>
+        {note && <Typography variant="caption" component="div" sx={{ mt: 0.25, color: tokens.textSecondary, whiteSpace: 'nowrap' }}>{note}</Typography>}
     </Box>
 )
+
+/** "after tax +39.68 €", only when tax changes the figure */
+const taxNote = (gross: number | null, net: number | null, format: (value: number) => string): string | undefined =>
+    gross === null || net === null || Math.abs(gross - net) < 0.00005 ? undefined : `after tax ${format(net)}`
 
 const clampPercent = (value: number) => Math.min(100, Math.max(0, value))
 
@@ -52,6 +57,8 @@ const GoalProgressBar = ({ realised, projected, amount }: { realised: number; pr
         </Box>
     )
 }
+
+const TAX_HINT = `After tax keeps ${Math.round((1 - CAPITAL_GAINS_TAX) * 100)} % of each winning trade (${Math.round(CAPITAL_GAINS_TAX * 100)} % capital gains tax); losses stay as they are.`
 
 type GoalUnit = '€' | '%'
 const GOAL_UNITS: readonly GoalUnit[] = ['€', '%']
@@ -93,8 +100,21 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
         )
     }
 
+    const realisedTile = (
+        <KpiTile
+            label="Realised"
+            value={formatSignedMoney(totals.realised)}
+            tone={toneOf(totals.realised)}
+            note={taxNote(totals.realised, totals.realisedAfterTax, value => formatSignedMoney(value))}
+        />
+    )
     const averageTile = (
-        <KpiTile label="Average per trade" value={formatPercent(totals.averagePct)} tone={toneOf(totals.averagePct)} />
+        <KpiTile
+            label="Average per trade"
+            value={formatPercent(totals.averagePct)}
+            tone={toneOf(totals.averagePct)}
+            note={taxNote(totals.averagePct, totals.averagePctAfterTax, formatPercent)}
+        />
     )
 
     if (isPercentGoal(goal)) {
@@ -121,7 +141,9 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
                         {formatPercent(average)}
                     </Box>
                     <Typography variant="body2" color="text.secondary">
-                        {average === null ? 'average per trade once you close one' : `average per trade · goal ${formatPercent(goal.amount / 100)}`}
+                        {average === null
+                            ? 'average per trade once you close one'
+                            : `average per trade${totals.averagePctAfterTax !== average ? ` · ${formatPercent(totals.averagePctAfterTax)} after tax` : ''} · goal ${formatPercent(goal.amount / 100)}`}
                     </Typography>
                 </Box>
 
@@ -129,11 +151,14 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
 
                 <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fit, minmax(160px, 1fr))' }, gap: 1.5 }}>
                     <KpiTile label="Reached goal" value={totals.closedCount === 0 && average === null ? '—' : `${totals.hitTarget} of ${totals.closedCount}`} />
-                    <KpiTile label="Realised" value={formatSignedMoney(totals.realised)} tone={toneOf(totals.realised)} />
+                    {realisedTile}
                     <KpiTile label="Win rate" value={totals.closedCount === 0 ? '—' : `${totals.wins} of ${totals.closedCount}`} />
                     <KpiTile label="Closed trades" value={`${totals.closedCount}`} />
                 </Box>
 
+                {totals.realisedAfterTax !== totals.realised && (
+                    <Typography variant="caption" color="text.secondary">{TAX_HINT}</Typography>
+                )}
                 {totals.excludedCurrencies.length > 0 && (
                     <Typography variant="caption" color="text.secondary">
                         {`Euro amounts leave out ${totals.excludedCurrencies.join(', ')} trades. Percentages include them.`}
@@ -146,6 +171,9 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
     const share = (totals.realised / goal.amount) * 100
     const goalTitle = goal.label ?? `Make ${formatMoney(goal.amount)}`
     const forecast = totals.projected > totals.realised
+    const openAfterTax = trades
+        .filter(trade => !trade.close && isEuro(trade))
+        .reduce((total, trade) => total + afterTax(openPnl(trade) ?? 0), 0)
 
     return (
         <Panel sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
@@ -168,17 +196,20 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
                 >
                     {formatSignedMoney(totals.realised)}
                 </Box>
-                <Typography variant="body2" color="text.secondary">{`of ${formatMoney(goal.amount)} · ${formatPercent(share / 100)}`}</Typography>
+                <Typography variant="body2" color="text.secondary">
+                    {`of ${formatMoney(goal.amount)} · ${formatPercent(share / 100)}${totals.realisedAfterTax !== totals.realised ? ` · ${formatSignedMoney(totals.realisedAfterTax)} after tax` : ''}`}
+                </Typography>
             </Box>
 
             <GoalProgressBar realised={totals.realised} projected={totals.projected} amount={goal.amount} />
 
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fit, minmax(160px, 1fr))' }, gap: 1.5 }}>
-                <KpiTile label="Realised" value={formatSignedMoney(totals.realised)} tone={totals.realised > 0 ? 'up' : totals.realised < 0 ? 'down' : undefined} />
+                {realisedTile}
                 <KpiTile
                     label="Open P&L"
                     value={totals.openPnl === 0 && !trades.some(trade => !trade.close && trade.priceNow) ? '—' : formatSignedMoney(totals.openPnl)}
                     tone={totals.openPnl > 0 ? 'up' : totals.openPnl < 0 ? 'down' : undefined}
+                    note={taxNote(totals.openPnl, openAfterTax, value => formatSignedMoney(value))}
                 />
                 <KpiTile label="Win rate" value={totals.closedCount === 0 ? '—' : `${totals.wins} of ${totals.closedCount}`} />
                 {averageTile}
@@ -189,6 +220,9 @@ const GoalPanel = ({ onEditGoal }: GoalPanelProps): React.ReactElement => {
                     <Typography variant="caption" color="text.secondary">
                         {`Open positions would take this to ${formatSignedMoney(totals.projected)}, before selling commission.`}
                     </Typography>
+                )}
+                {totals.realisedAfterTax !== totals.realised && (
+                    <Typography variant="caption" color="text.secondary">{TAX_HINT}</Typography>
                 )}
                 {totals.excludedCurrencies.length > 0 && (
                     <Typography variant="caption" color="text.secondary">

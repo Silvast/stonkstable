@@ -34,6 +34,7 @@ import SegmentedControl from '../components/common/SegmentedControl';
 import StatusChip from '../components/common/StatusChip';
 import { CodeChip, ToneChip, Tone } from '../components/common/Chips';
 import { mono, tokens } from '../theme';
+import { MiniFuturesLink } from '../components/MiniFutures';
 
 type Page = 'stock-table' | 'analysis';
 type SortKey = 'name' | 'exchange' | 'addedAt';
@@ -247,6 +248,7 @@ const Favourites = ({ onOpen }: FavouritesProps): React.ReactElement => {
                         <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                           <OpenButton label={`Show ${fav.code} in Stock Table`} icon={<TableChartOutlinedIcon fontSize="small" />} onClick={() => open(fav, 'stock-table')} />
                           <OpenButton label={`Analyse ${fav.code}`} icon={<InsightsOutlinedIcon fontSize="small" />} onClick={() => open(fav, 'analysis')} />
+                          <MiniFuturesLink code={fav.code} name={fav.name} compact />
                         </Stack>
                       </TableCell>
                     </TableRow>

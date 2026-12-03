@@ -53,6 +53,10 @@ export interface TradeSummary {
   averagePct: number | null;
   /** closed trades that reached a percent goal; 0 without one */
   hitTarget: number;
+  /** `realised` with capital gains tax taken off each winning trade */
+  realisedAfterTax: number;
+  /** `averagePct` with capital gains tax taken off each winning trade; null when nothing is closed */
+  averagePctAfterTax: number | null;
 }
 
 export interface ProgressPoint {
@@ -85,6 +89,20 @@ export function proceeds(trade: Trade): number | null {
 export function realisedPnl(trade: Trade): number {
   const sold = proceeds(trade);
   return sold === null ? 0 : sold - costBasis(trade);
+}
+
+/** Finnish capital gains tax on the profit of each trade (34 % applies only above 30 000 € a year). */
+export const CAPITAL_GAINS_TAX = 0.3;
+
+/**
+ * What a single trade's profit is worth after capital gains tax.
+ * Works for EUR amounts and for fractions alike; a loss is kept as it is.
+ */
+export function afterTax(value: number): number;
+export function afterTax(value: number | null): number | null;
+export function afterTax(value: number | null): number | null {
+  if (value === null) return null;
+  return value > 0 ? value * (1 - CAPITAL_GAINS_TAX) : value;
 }
 
 export function realisedPct(trade: Trade): number | null {
@@ -140,6 +158,7 @@ export function summary(trades: Trade[], goal: TradeGoal | null = null): TradeSu
   const wins = pnls.filter(pnl => pnl > 0).length;
   const losses = pnls.filter(pnl => pnl < 0).length;
   const realised = pnls.reduce((total, pnl) => total + pnl, 0);
+  const realisedAfterTax = pnls.reduce((total, pnl) => total + afterTax(pnl), 0);
   const openTotal = open.reduce((total, trade) => total + (openPnl(trade) ?? 0), 0);
   const pcts = trades
     .filter(trade => isClosed(trade) && countsTowardGoal(trade, goal))
@@ -161,6 +180,8 @@ export function summary(trades: Trade[], goal: TradeGoal | null = null): TradeSu
     excludedCurrencies: [...new Set(trades.filter(trade => !isEuro(trade)).map(trade => trade.currency))].sort(),
     averagePct: pcts.length === 0 ? null : pcts.reduce((total, pct) => total + pct, 0) / pcts.length,
     hitTarget: target === null ? 0 : pcts.filter(pct => Math.round(pct * 10000) >= target).length,
+    realisedAfterTax,
+    averagePctAfterTax: pcts.length === 0 ? null : pcts.reduce((total, pct) => total + afterTax(pct), 0) / pcts.length,
   };
 }
 

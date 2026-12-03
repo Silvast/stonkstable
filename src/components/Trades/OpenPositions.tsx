@@ -22,7 +22,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import dayjs from 'dayjs'
 import Panel from '../common/Panel'
 import { useTrades } from '../../context/TradesContext'
-import { Trade, TradeGoal, costBasis, formatMoney, formatPercent, formatSignedMoney, formatTargetPrice, isPercentGoal, openPnl, openPct, targetPrice } from '../../utils/trades'
+import { Trade, afterTax, TradeGoal, costBasis, formatMoney, formatPercent, formatSignedMoney, formatTargetPrice, isPercentGoal, openPnl, openPct, targetPrice } from '../../utils/trades'
 import { mono, tokens } from '../../theme'
 
 interface OpenPositionsProps {
@@ -142,6 +142,11 @@ const PnlCell = ({ trade }: { trade: Trade }) => {
         <Box sx={{ ...mono, color: pnl > 0 ? tokens.up : pnl < 0 ? tokens.down : tokens.text }}>
             <Box component="span">{formatSignedMoney(pnl, trade.currency)}</Box>
             <Box component="span" sx={{ fontSize: 12 }}>{formatPercent(openPct(trade))}</Box>
+            {pnl > 0 && (
+                <Box component="span" sx={{ display: 'block', fontSize: 11, color: tokens.textSecondary }}>
+                    {`after tax ${formatSignedMoney(afterTax(pnl), trade.currency)}`}
+                </Box>
+            )}
         </Box>
     );
 };
