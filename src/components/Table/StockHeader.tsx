@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material';
 import { ExchangeCode, StockEntry } from '../../context/StockSelectionContext';
 import FavouriteToggle from '../Favourites/FavouriteToggle';
+import { MiniFuturesLink } from '../MiniFutures';
 import Panel from '../common/Panel';
 import { PriceSummary, formatCloseDate } from '../../utils/priceStats';
 import { mono, tokens } from '../../theme';
@@ -38,6 +39,7 @@ const StockHeader = ({ fetched, summary }: StockHeaderProps) => {
         <CodeChip>{`${fetched.symbol}.${fetched.exchange}`}</CodeChip>
         {fetched.stock?.Currency && <CodeChip>{fetched.stock.Currency}</CodeChip>}
         <FavouriteToggle stock={fetched.stock} exchange={fetched.exchange} bordered />
+        {fetched.stock && <MiniFuturesLink code={fetched.stock.Code} name={fetched.stock.Name} />}
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, flexWrap: 'wrap' }}>
         <Box component="span" sx={{ ...mono, fontSize: 30, fontWeight: 500 }}>{summary.lastClose.toFixed(2)}</Box>

@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import StockSearchField from '../components/StockSelector/StockSearchField';
 import ExchangeToggle from '../components/StockSelector/ExchangeToggle';
 import FavouriteToggle from '../components/Favourites/FavouriteToggle';
+import { MiniFuturesLink } from '../components/MiniFutures';
 import Panel from '../components/common/Panel';
 import { CodeChip } from '../components/common/Chips';
 import { BacktestPanel, BiasPanel, LevelsCard, NewsCard, RsiCard, TrendCard, TypicalDayCard } from '../components/Analysis';
@@ -96,6 +97,7 @@ const Analysis = (): React.ReactElement => {
         <StockSearchField loading={loading} sx={{ flex: '1 1 320px' }} />
         <ExchangeToggle />
         <FavouriteToggle stock={selectedStock} exchange={exchange} bordered />
+        {selectedStock && <MiniFuturesLink code={selectedStock.Code} name={selectedStock.Name} />}
         {loaded?.cachedAt && (
           <Box
             component="span"
