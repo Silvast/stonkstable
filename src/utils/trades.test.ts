@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import {
+    afterTax,
     formatGoal,
     formatTargetPrice,
     isPercentGoal,
@@ -140,6 +141,14 @@ describe('summary', () => {
         expect(result.realised).toBeCloseTo(60, 10)
     })
 
+    it('takes 30 % tax off each winning trade and keeps losses as they are', () => {
+        const result = summary([nokia, amd], goal)
+
+        expect(result.realisedAfterTax).toBeCloseTo(60 * 0.7 - 40, 10)
+        // nokia +60/324, amd −40/400
+        expect(result.averagePctAfterTax).toBeCloseTo(((60 / 324) * 0.7 - 0.1) / 2, 10)
+    })
+
     it('is empty before anything is closed', () => {
         const result = summary([trade()], null)
 
@@ -154,6 +163,19 @@ describe('summary', () => {
             best: null,
             worst: null,
         })
+    })
+})
+
+describe('afterTax', () => {
+    it('keeps 70 % of a profit', () => {
+        expect(afterTax(56.68)).toBeCloseTo(39.676, 10)
+        expect(afterTax(0.05)).toBeCloseTo(0.035, 10)
+    })
+
+    it('leaves losses, zero and unknown values alone', () => {
+        expect(afterTax(-12)).toBe(-12)
+        expect(afterTax(0)).toBe(0)
+        expect(afterTax(null)).toBeNull()
     })
 })
 
