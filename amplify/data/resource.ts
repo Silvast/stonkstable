@@ -1,4 +1,5 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
+import { morningBrief } from '../functions/morning-brief/resource';
 
 const schema = a.schema({
   Favourite: a
@@ -41,9 +42,27 @@ const schema = a.schema({
       tradeGoalType: a.string(),
       tradeGoalSince: a.string(),
       tradeGoalLabel: a.string(),
+      // the weekday morning brief; empty counts as on
+      morningBriefEnabled: a.boolean(),
     })
     .authorization((allow) => [allow.owner()]),
-});
+
+  // Written by the scheduled morning-brief function, one row per user per day.
+  // The id is '<owner>#<date>' so a rerun on the same day replaces the row.
+  MorningBrief: a
+    .model({
+      date: a.string().required(),
+      summary: a.string(),
+      itemsJson: a.string(),
+      source: a.string(),
+      generatedAt: a.datetime(),
+      // epoch seconds; DynamoDB removes the row after this (TTL set in backend.ts)
+      expiresAt: a.integer(),
+    })
+    .authorization((allow) => [allow.owner().to(['read', 'delete'])]),
+})
+  // lets the scheduled function read every user's favourites and settings and write their briefs
+  .authorization((allow) => [allow.resource(morningBrief)]);
 
 export type Schema = ClientSchema<typeof schema>;
 
