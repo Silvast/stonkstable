@@ -27,6 +27,8 @@ const settings = vi.hoisted(() => ({
     saveCloudApiKey: vi.fn(),
     loadCloudTradeGoal: vi.fn().mockResolvedValue(null),
     saveCloudTradeGoal: vi.fn().mockResolvedValue(undefined),
+    loadCloudMorningBriefEnabled: vi.fn(),
+    saveCloudMorningBriefEnabled: vi.fn(),
 }))
 vi.mock('../utils/settingsCloud', () => settings)
 
@@ -68,6 +70,8 @@ describe('Settings page', () => {
         authState.initial = 'signedIn'
         settings.loadCloudApiKey.mockResolvedValue(null)
         settings.saveCloudApiKey.mockResolvedValue(undefined)
+        settings.loadCloudMorningBriefEnabled.mockResolvedValue(true)
+        settings.saveCloudMorningBriefEnabled.mockResolvedValue(undefined)
         cloud.listCloudFavourites.mockResolvedValue([])
     })
 
@@ -164,5 +168,32 @@ describe('Settings page', () => {
         act(() => authState.setStatus('signedOut'))
 
         expect(onLeave).toHaveBeenCalled()
+    })
+
+    describe('Morning brief', () => {
+        const briefPanel = () => screen.getByRole('region', { name: 'Morning brief' })
+
+        it('turns the brief off and saves it to the account', async () => {
+            renderSettings()
+            const toggle = await within(briefPanel()).findByRole('checkbox')
+            await waitFor(() => expect(toggle).toBeChecked())
+
+            await userEvent.click(toggle)
+
+            expect(toggle).not.toBeChecked()
+            expect(settings.saveCloudMorningBriefEnabled).toHaveBeenCalledWith(false)
+        })
+
+        it('puts the switch back when saving fails', async () => {
+            settings.saveCloudMorningBriefEnabled.mockRejectedValue(new Error('offline'))
+            renderSettings()
+            const toggle = await within(briefPanel()).findByRole('checkbox')
+            await waitFor(() => expect(toggle).toBeChecked())
+
+            await userEvent.click(toggle)
+
+            expect(await within(briefPanel()).findByText("Couldn't save this setting")).toBeInTheDocument()
+            expect(toggle).toBeChecked()
+        })
     })
 })

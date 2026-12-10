@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { Alert, Box, Button, LinearProgress, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, FormControlLabel, LinearProgress, Stack, Switch, TextField, Typography } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import Panel from '../components/common/Panel';
 import { useAuth } from '../context/AuthContext';
@@ -7,6 +7,7 @@ import { useFavourites } from '../context/FavouritesContext';
 import { useStockSelection } from '../context/StockSelectionContext';
 import { useApiCallsToday } from '../hooks/useApiCallsToday';
 import { DAILY_CALL_BUDGET } from '../utils/apiUsage';
+import { loadCloudMorningBriefEnabled, saveCloudMorningBriefEnabled } from '../utils/settingsCloud';
 import { mono, tokens } from '../theme';
 
 const MASK = '•••• •••• •••• ••••';
@@ -155,6 +156,45 @@ const UsageSection = () => {
   );
 };
 
+const MorningBriefSection = () => {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadCloudMorningBriefEnabled()
+      .then(value => { if (active) setEnabled(value); })
+      .catch(() => { if (active) setError("Couldn't load this setting"); });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggle = (next: boolean) => {
+    const previous = enabled;
+    setEnabled(next);
+    setError(null);
+    saveCloudMorningBriefEnabled(next).catch(() => {
+      setEnabled(previous);
+      setError("Couldn't save this setting");
+    });
+  };
+
+  return (
+    <SettingsPanel title="Morning brief">
+      <Typography variant="body2" color="text.secondary" sx={{ mt: -1 }}>
+        Every weekday before 08:00 Finnish time, your favourites are checked for RSI, moving averages, volume and 52-week highs, and a summary shows at the top of the Analysis page. It uses your saved API key, about one call per favourite.
+      </Typography>
+      <FormControlLabel
+        control={<Switch checked={enabled ?? false} disabled={enabled === null} onChange={(event) => toggle(event.target.checked)} />}
+        label={enabled === false ? 'Off' : 'On'}
+        sx={{ alignSelf: 'flex-start', minHeight: 44 }}
+      />
+      {error && <Alert severity="error">{error}</Alert>}
+    </SettingsPanel>
+  );
+};
+
 const AccountSection = () => {
   const { email, signOut } = useAuth();
   const { favourites } = useFavourites();
@@ -183,6 +223,7 @@ const Settings = ({ onLeave }: SettingsProps): React.ReactElement => {
       <Typography variant="h1">Settings</Typography>
       <ApiKeySection />
       <UsageSection />
+      {status === 'signedIn' && <MorningBriefSection />}
       <AccountSection />
     </Stack>
   );
