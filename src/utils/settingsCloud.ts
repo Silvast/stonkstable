@@ -49,3 +49,20 @@ export async function saveCloudTradeGoal(goal: TradeGoal | null): Promise<void> 
     unwrap(await userSettings.create(fields));
   }
 }
+
+/** Whether the weekday morning brief is on. An unset value counts as on. */
+export async function loadCloudMorningBriefEnabled(): Promise<boolean> {
+  const [settings] = unwrap(await client().models.UserSettings.list());
+  return settings?.morningBriefEnabled !== false;
+}
+
+export async function saveCloudMorningBriefEnabled(enabled: boolean): Promise<void> {
+  const userSettings = client().models.UserSettings;
+  const [existing] = unwrap(await userSettings.list());
+
+  if (existing) {
+    unwrap(await userSettings.update({ id: existing.id, morningBriefEnabled: enabled }));
+  } else {
+    unwrap(await userSettings.create({ morningBriefEnabled: enabled }));
+  }
+}
