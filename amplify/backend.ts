@@ -26,6 +26,14 @@ backend.morningBrief.resources.lambda.addToRolePolicy(
     resources: ['*'],
   })
 );
+// Bedrock subscribes the account to a third-party model on its first call;
+// these let that first call come from the function itself.
+backend.morningBrief.resources.lambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ['aws-marketplace:Subscribe', 'aws-marketplace:ViewSubscriptions'],
+    resources: ['*'],
+  })
+);
 
 const preSignUpLambda = backend.preSignUp.resources.lambda;
 const { region, account } = Stack.of(preSignUpLambda);
