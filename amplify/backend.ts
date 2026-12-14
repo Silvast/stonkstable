@@ -19,6 +19,14 @@ backend.data.resources.cfnResources.amplifyDynamoDbTables['MorningBrief'].timeTo
   enabled: true,
 };
 
+// Claude on Amazon Bedrock (bedrock-mantle endpoint) for the morning brief's summary
+backend.morningBrief.resources.lambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ['bedrock-mantle:CreateInference'],
+    resources: ['*'],
+  })
+);
+
 const preSignUpLambda = backend.preSignUp.resources.lambda;
 const { region, account } = Stack.of(preSignUpLambda);
 

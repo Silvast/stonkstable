@@ -1,6 +1,7 @@
 import type { Bar } from '../../../src/utils/indicators';
 import { buildSignals } from '../../../src/utils/signals';
 import { BriefItem, MorningBrief, helsinkiDate, summarizeBrief } from '../../../src/utils/morningBrief';
+import type { Explain } from './explain';
 
 export interface OwnedFavourite {
   owner: string;
@@ -45,10 +46,17 @@ async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T) => Prom
 
 export interface RunResult {
   briefs: number;
+  /** Briefs where the model's explanation failed and only the rule-based summary was saved. */
+  aiFailures: number;
   skipped: { owner: string; reason: string }[];
 }
 
-export async function runMorningBrief(store: BriefStore, fetchBars: FetchBars, now = new Date()): Promise<RunResult> {
+export async function runMorningBrief(
+  store: BriefStore,
+  fetchBars: FetchBars,
+  now = new Date(),
+  explain?: Explain,
+): Promise<RunResult> {
   const [favourites, settings] = await Promise.all([store.listFavourites(), store.listSettings()]);
   const settingsByOwner = new Map(settings.map(row => [row.owner, row]));
 
@@ -62,7 +70,7 @@ export async function runMorningBrief(store: BriefStore, fetchBars: FetchBars, n
 
   const from = isoDay(new Date(now.getTime() - HISTORY_DAYS * 86_400_000));
   const to = isoDay(now);
-  const result: RunResult = { briefs: 0, skipped: [] };
+  const result: RunResult = { briefs: 0, aiFailures: 0, skipped: [] };
 
   for (const [owner, favs] of byOwner) {
     const userSettings = settingsByOwner.get(owner);
@@ -93,6 +101,18 @@ export async function runMorningBrief(store: BriefStore, fetchBars: FetchBars, n
       source: 'rules',
       generatedAt: now.toISOString(),
     };
+
+    // the rule-based summary always stays, so a failed model call never loses the brief
+    if (explain && items.some(item => item.signals)) {
+      try {
+        brief.ai = await explain(items);
+        brief.source = brief.ai.model;
+      } catch (err) {
+        result.aiFailures++;
+        console.error('Model summary failed, saving the rule-based brief only:', err instanceof Error ? err.message : err);
+      }
+    }
+
     await store.saveBrief(owner, brief, Math.floor(now.getTime() / 1000) + KEEP_DAYS * 86_400);
     result.briefs++;
   }

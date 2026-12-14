@@ -3,7 +3,9 @@ import { generateClient } from 'aws-amplify/data';
 import { getAmplifyDataClientConfig } from '@aws-amplify/backend/function/runtime';
 import { env } from '$amplify/env/morning-brief';
 import type { Schema } from '../../data/resource';
+import { AnthropicBedrockMantle } from '@anthropic-ai/bedrock-sdk';
 import { BriefStore, OwnedFavourite, OwnedSettings, fetchEodhdBars, runMorningBrief } from './run';
+import { DEFAULT_MODEL, Explain, makeExplain } from './explain';
 
 const { resourceConfig, libraryOptions } = await getAmplifyDataClientConfig(env);
 Amplify.configure(resourceConfig, libraryOptions);
@@ -60,6 +62,7 @@ const store: BriefStore = {
       date: brief.date,
       summary: brief.summary.join('\n'),
       itemsJson: JSON.stringify(brief.items),
+      aiJson: brief.ai ? JSON.stringify(brief.ai) : null,
       source: brief.source,
       generatedAt: brief.generatedAt,
       expiresAt,
@@ -72,8 +75,18 @@ const store: BriefStore = {
   },
 };
 
+// Claude on Amazon Bedrock, signed with the function's own IAM role (no keys).
+// MORNING_BRIEF_MODEL=off turns the model off and keeps the rule-based brief.
+const modelSetting = process.env.MORNING_BRIEF_MODEL || DEFAULT_MODEL;
+const explain: Explain | undefined = modelSetting === 'off'
+  ? undefined
+  : makeExplain(new AnthropicBedrockMantle({ awsRegion: process.env.MORNING_BRIEF_REGION || process.env.AWS_REGION, timeout: 60_000 }), modelSetting);
+
 export const handler = async () => {
-  const result = await runMorningBrief(store, fetchEodhdBars);
-  console.log(`Morning brief: ${result.briefs} written, ${result.skipped.length} skipped`, result.skipped.map(s => s.reason));
+  const result = await runMorningBrief(store, fetchEodhdBars, new Date(), explain);
+  console.log(
+    `Morning brief: ${result.briefs} written (${result.aiFailures} without the model summary), ${result.skipped.length} skipped`,
+    result.skipped.map(s => s.reason),
+  );
   return result;
 };
