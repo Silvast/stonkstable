@@ -9,8 +9,9 @@ import FavouriteToggle from '../components/Favourites/FavouriteToggle';
 import { MiniFuturesLink } from '../components/MiniFutures';
 import Panel from '../components/common/Panel';
 import { CodeChip } from '../components/common/Chips';
-import { BacktestPanel, BiasPanel, LevelsCard, NewsCard, RsiCard, TrendCard, TypicalDayCard } from '../components/Analysis';
-import { useStockSelection } from '../context/StockSelectionContext';
+import { BacktestPanel, BiasPanel, LevelsCard, MorningBriefCard, NewsCard, RsiCard, TrendCard, TypicalDayCard } from '../components/Analysis';
+import { ExchangeCode, useStockSelection } from '../context/StockSelectionContext';
+import { useMorningBrief } from '../hooks/useMorningBrief';
 import { AnalysisResult, buildAnalysis } from '../utils/analysis';
 import { backtestBias } from '../utils/biasBacktest';
 import { readCache, writeCache } from '../utils/analysisCache';
@@ -34,7 +35,8 @@ const fromCache = (symbol: string, exchange: string): LoadedAnalysis | null => {
 };
 
 const Analysis = (): React.ReactElement => {
-  const { symbol, exchange, apiKey, selectedStock } = useStockSelection();
+  const { symbol, exchange, apiKey, selectedStock, setSymbol, setExchange } = useStockSelection();
+  const morningBrief = useMorningBrief();
   const [loaded, setLoaded] = useState<LoadedAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,8 +93,20 @@ const Analysis = (): React.ReactElement => {
   const code = `${symbol}.${exchange}`;
   const tvHref = tradingViewUrl(symbol, exchange);
 
+  const openFromBrief = (briefCode: string, briefExchange: string) => {
+    setExchange(briefExchange as ExchangeCode);
+    setSymbol(briefCode);
+  };
+
   return (
     <Stack spacing={2}>
+      {morningBrief.status !== 'hidden' && (
+        <MorningBriefCard
+          state={morningBrief.status}
+          brief={morningBrief.status === 'ready' ? morningBrief.brief : null}
+          onOpen={openFromBrief}
+        />
+      )}
       <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, alignItems: 'center' }}>
         <StockSearchField loading={loading} sx={{ flex: '1 1 320px' }} />
         <ExchangeToggle />

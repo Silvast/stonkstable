@@ -1,6 +1,12 @@
-import { StockData } from './stockTable';
-
-export type Bar = Pick<StockData, 'date' | 'open' | 'high' | 'low' | 'close' | 'volume'>;
+// Kept free of browser imports: the morning brief job (amplify/functions) bundles this file too.
+export interface Bar {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
 
 const mean = (values: number[]): number =>
   values.reduce((sum, value) => sum + value, 0) / values.length;
