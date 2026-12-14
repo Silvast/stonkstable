@@ -126,11 +126,27 @@ const MorningBriefCard = ({ state, brief, onOpen, today = helsinkiDate(new Date(
 
       {state === 'ready' && brief && open && (
         <>
-          <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {brief.summary.map(line => (
-              <Typography key={line} component="li" variant="body1">{line}</Typography>
-            ))}
-          </Box>
+          {brief.ai ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              <Typography variant="body1">{brief.ai.overview}</Typography>
+              {brief.ai.stocks.length > 0 && (
+                <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                  {brief.ai.stocks.map(note => (
+                    <Typography key={note.code} component="li" variant="body1">
+                      <Box component="span" sx={{ ...mono, fontWeight: 600 }}>{note.code}</Box>
+                      {` ${note.note}`}
+                    </Typography>
+                  ))}
+                </Box>
+              )}
+            </Box>
+          ) : (
+            <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              {brief.summary.map(line => (
+                <Typography key={line} component="li" variant="body1">{line}</Typography>
+              ))}
+            </Box>
+          )}
           <Box sx={{ overflowX: 'auto', mx: -1 }}>
             <Box component="table" sx={{ borderCollapse: 'collapse', width: '100%', fontSize: 13 }}>
               <thead>
@@ -150,7 +166,9 @@ const MorningBriefCard = ({ state, brief, onOpen, today = helsinkiDate(new Date(
             </Box>
           </Box>
           <Typography variant="caption" color="text.secondary">
-            Rule-based signals from the last close. Not investment advice. Hover a setup to see why it matched.
+            {brief.ai
+              ? 'Summary written by Claude Haiku from the numbers in this table; check them before acting. Not investment advice. Hover a setup to see why it matched.'
+              : 'Rule-based signals from the last close. Not investment advice. Hover a setup to see why it matched.'}
           </Typography>
         </>
       )}

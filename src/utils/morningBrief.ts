@@ -10,14 +10,22 @@ export interface BriefItem {
   error?: string;
 }
 
+/** The language model's explanation of the numbers, when one was written. */
+export interface BriefAi {
+  overview: string;
+  stocks: { code: string; note: string }[];
+  model: string;
+}
+
 export interface MorningBrief {
   /** The day the brief was made for, 'YYYY-MM-DD' (Helsinki time). */
   date: string;
   summary: string[];
   items: BriefItem[];
-  /** 'rules' for the code-written summary; a model name once an LLM writes it. */
+  /** 'rules' for the code-written summary only; the model name when `ai` is there. */
   source: string;
   generatedAt: string;
+  ai?: BriefAi;
 }
 
 const list = (items: BriefItem[]) => items.map(item => item.code).join(', ');
@@ -80,11 +88,23 @@ export function helsinkiDate(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Helsinki', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 }
 
+const parseAi = (json: string | null | undefined): BriefAi | null => {
+  if (!json) return null;
+  try {
+    const ai = JSON.parse(json) as Partial<BriefAi>;
+    if (typeof ai.overview !== 'string' || !Array.isArray(ai.stocks)) return null;
+    return { overview: ai.overview, stocks: ai.stocks, model: ai.model ?? '' };
+  } catch {
+    return null;
+  }
+};
+
 /** Reads a stored brief row; anything malformed comes back as null. */
 export function parseStoredBrief(row: {
   date?: string | null;
   summary?: string | null;
   itemsJson?: string | null;
+  aiJson?: string | null;
   source?: string | null;
   generatedAt?: string | null;
 }): MorningBrief | null {
@@ -92,12 +112,14 @@ export function parseStoredBrief(row: {
   try {
     const items = JSON.parse(row.itemsJson) as unknown;
     if (!Array.isArray(items)) return null;
+    const ai = parseAi(row.aiJson);
     return {
       date: row.date,
       summary: (row.summary ?? '').split('\n').filter(Boolean),
       items: items as BriefItem[],
       source: row.source ?? 'rules',
       generatedAt: row.generatedAt ?? '',
+      ...(ai ? { ai } : {}),
     };
   } catch {
     return null;

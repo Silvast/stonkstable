@@ -83,4 +83,38 @@ describe('runMorningBrief', () => {
         expect(items[2]).toMatchObject({ signals: null, error: 'Not enough price history' })
         expect(fetchBars).toHaveBeenCalledTimes(3)
     })
+
+    it('adds the model summary when one is given', async () => {
+        const { store, saved } = makeStore([fav('ansku', 'NOKIA')], [{ owner: 'ansku', eodhdApiKey: 'k', morningBriefEnabled: true }])
+        const explain = vi.fn(async () => ({ overview: 'Rauhallista.', stocks: [], model: 'anthropic.claude-haiku-5-5' }))
+
+        const result = await runMorningBrief(store, async () => bars(60), NOW, explain)
+
+        expect(result.aiFailures).toBe(0)
+        expect(saved[0].brief.ai?.overview).toBe('Rauhallista.')
+        expect(saved[0].brief.source).toBe('anthropic.claude-haiku-5-5')
+        expect(saved[0].brief.summary.length).toBeGreaterThan(0)
+    })
+
+    it('saves the rule-based brief when the model call fails', async () => {
+        const { store, saved } = makeStore([fav('ansku', 'NOKIA')], [{ owner: 'ansku', eodhdApiKey: 'k', morningBriefEnabled: true }])
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const explain = vi.fn(async () => { throw new Error('AccessDeniedException') })
+
+        const result = await runMorningBrief(store, async () => bars(60), NOW, explain)
+
+        expect(result.aiFailures).toBe(1)
+        expect(saved[0].brief.ai).toBeUndefined()
+        expect(saved[0].brief.source).toBe('rules')
+        error.mockRestore()
+    })
+
+    it('does not call the model when no stock loaded', async () => {
+        const { store } = makeStore([fav('ansku', 'NOKIA')], [{ owner: 'ansku', eodhdApiKey: 'k', morningBriefEnabled: true }])
+        const explain = vi.fn()
+
+        await runMorningBrief(store, async () => { throw new Error('down') }, NOW, explain)
+
+        expect(explain).not.toHaveBeenCalled()
+    })
 })

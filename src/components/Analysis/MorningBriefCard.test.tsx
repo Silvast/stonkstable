@@ -58,4 +58,14 @@ describe('MorningBriefCard', () => {
         render(<MorningBriefCard state="ready" brief={null} onOpen={() => {}} />)
         expect(screen.getByText(/first brief arrives/)).toBeInTheDocument()
     })
+
+    it('shows the model summary instead of the rule lines when there is one', () => {
+        const withAi: MorningBrief = { ...brief, ai: { overview: 'Suosikit liikkuivat maltillisesti.', stocks: [{ code: 'NOKIA', note: 'Trendi jatkuu.' }], model: 'anthropic.claude-haiku-5-5' } }
+        render(<MorningBriefCard state="ready" brief={withAi} onOpen={() => {}} today="2026-12-10" />)
+
+        expect(screen.getByText('Suosikit liikkuivat maltillisesti.')).toBeInTheDocument()
+        expect(screen.getByText(/Trendi jatkuu\./)).toBeInTheDocument()
+        expect(screen.queryByText('Long setups: NOKIA (Trend pullback).')).not.toBeInTheDocument()
+        expect(screen.getByText(/written by Claude Haiku/)).toBeInTheDocument()
+    })
 })
