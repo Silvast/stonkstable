@@ -68,4 +68,11 @@ describe('MorningBriefCard', () => {
         expect(screen.queryByText('Long setups: NOKIA (Trend pullback).')).not.toBeInTheDocument()
         expect(screen.getByText(/written by Claude Haiku 5\.5 from/)).toBeInTheDocument()
     })
+
+    it('names a non-Claude model by its short name', () => {
+        const withAi: MorningBrief = { ...brief, ai: { overview: 'Rauhallista.', stocks: [], model: 'google/gemma-4-31B-it' } }
+        render(<MorningBriefCard state="ready" brief={withAi} onOpen={() => {}} today="2026-12-10" />)
+
+        expect(screen.getByText(/written by gemma-4-31B-it from/)).toBeInTheDocument()
+    })
 })

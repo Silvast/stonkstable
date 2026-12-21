@@ -16,11 +16,11 @@ interface MorningBriefCardProps {
   today?: string;
 }
 
-// 'anthropic.claude-sonnet-5' -> 'Claude Sonnet 5'
+// 'anthropic.claude-sonnet-5' -> 'Claude Sonnet 5' (older briefs);
+// 'google/gemma-4-31B-it' -> 'gemma-4-31B-it'
 const modelLabel = (model: string) => {
-  const name = model.replace(/^.*?claude-/, '').split('-');
-  if (!model.includes('claude-') || name.length === 0) return 'Claude';
-  const [family, ...version] = name;
+  if (!model.includes('claude-')) return model.split('/').pop() || 'a language model';
+  const [family, ...version] = model.replace(/^.*?claude-/, '').split('-');
   return `Claude ${family.charAt(0).toUpperCase()}${family.slice(1)}${version.length ? ` ${version.join('.')}` : ''}`;
 };
 
