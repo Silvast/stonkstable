@@ -51,9 +51,14 @@ const schema = a.schema({
   // The id is '<owner>#<date>' so a rerun on the same day replaces the row.
   MorningBrief: a
     .model({
+      // Declared so the function can set it: an implicit owner field is left out of
+      // the create input. Users can only read it, never hand a brief to someone else.
+      owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
       date: a.string().required(),
       summary: a.string(),
       itemsJson: a.string(),
+      // the model's explanation (overview + per-stock notes), empty when it failed or is off
+      aiJson: a.string(),
       source: a.string(),
       generatedAt: a.datetime(),
       // epoch seconds; DynamoDB removes the row after this (TTL set in backend.ts)
