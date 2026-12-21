@@ -44,6 +44,9 @@ async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T) => Prom
 }
 
 export interface RunResult {
+  /** Favourites read, and how many users they belong to: both 0 points at the data access. */
+  favourites: number;
+  users: number;
   briefs: number;
   skipped: { owner: string; reason: string }[];
 }
@@ -62,7 +65,7 @@ export async function runMorningBrief(store: BriefStore, fetchBars: FetchBars, n
 
   const from = isoDay(new Date(now.getTime() - HISTORY_DAYS * 86_400_000));
   const to = isoDay(now);
-  const result: RunResult = { briefs: 0, skipped: [] };
+  const result: RunResult = { favourites: favourites.length, users: byOwner.size, briefs: 0, skipped: [] };
 
   for (const [owner, favs] of byOwner) {
     const userSettings = settingsByOwner.get(owner);
