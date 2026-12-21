@@ -134,19 +134,28 @@ const MorningBriefCard = ({ state, brief, onOpen, today = helsinkiDate(new Date(
 
       {state === 'ready' && brief && open && (
         <>
-          {brief.ai ? (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              <Typography variant="body1">{brief.ai.overview}</Typography>
-              {brief.ai.stocks.length > 0 && (
-                <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                  {brief.ai.stocks.map(note => (
-                    <Typography key={note.code} component="li" variant="body1">
-                      <Box component="span" sx={{ ...mono, fontWeight: 600 }}>{note.code}</Box>
-                      {` ${note.note}`}
+          {brief.ai.length > 0 ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {brief.ai.map(ai => (
+                <Box key={ai.model} component="section" aria-label={`Summary by ${modelLabel(ai.model)}`} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  {brief.ai.length > 1 && (
+                    <Typography variant="caption" sx={{ fontWeight: 600, color: tokens.textSecondary, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                      {modelLabel(ai.model)}
                     </Typography>
-                  ))}
+                  )}
+                  <Typography variant="body1">{ai.overview}</Typography>
+                  {ai.stocks.length > 0 && (
+                    <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                      {ai.stocks.map(note => (
+                        <Typography key={note.code} component="li" variant="body1">
+                          <Box component="span" sx={{ ...mono, fontWeight: 600 }}>{note.code}</Box>
+                          {` ${note.note}`}
+                        </Typography>
+                      ))}
+                    </Box>
+                  )}
                 </Box>
-              )}
+              ))}
             </Box>
           ) : (
             <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -174,8 +183,8 @@ const MorningBriefCard = ({ state, brief, onOpen, today = helsinkiDate(new Date(
             </Box>
           </Box>
           <Typography variant="caption" color="text.secondary">
-            {brief.ai
-              ? `Summary written by ${modelLabel(brief.ai.model)} from the numbers in this table; check them before acting. Not investment advice. Hover a setup to see why it matched.`
+            {brief.ai.length > 0
+              ? `${brief.ai.length > 1 ? 'Summaries' : 'Summary'} written by ${brief.ai.map(ai => modelLabel(ai.model)).join(' and ')} from the numbers in this table; check them before acting. Not investment advice. Hover a setup to see why it matched.`
               : 'Rule-based signals from the last close. Not investment advice. Hover a setup to see why it matched.'}
           </Typography>
         </>

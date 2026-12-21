@@ -16,6 +16,35 @@ export interface ChatResponse {
 
 export type ChatClient = (request: ChatRequest) => Promise<ChatResponse>;
 
+/** The part of Anthropic's Messages API this module uses, so tests can pass a fake. */
+export interface MessagesClient {
+  messages: {
+    create(params: {
+      model: string;
+      max_tokens: number;
+      system: string;
+      messages: { role: 'user'; content: string }[];
+      output_config: { effort: 'low'; format: { type: 'json_schema'; schema: Record<string, unknown> } };
+    }): Promise<{
+      stop_reason: string | null;
+      content: { type: string; text?: string }[];
+      usage?: { input_tokens: number; output_tokens: number };
+    }>;
+  };
+}
+
+/** One model's answer, whichever API it came from. */
+export interface Answer {
+  text: string | null;
+  /** Null when the model finished normally; otherwise why it stopped. */
+  stoppedBy: string | null;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+/** Sends the system prompt and the data to one model. */
+export type Ask = (model: string, system: string, user: string) => Promise<Answer>;
+
 export type Explain = (items: BriefItem[]) => Promise<BriefAi>;
 
 export const BERGET_BASE_URL = 'https://api.berget.ai/v1';
@@ -25,7 +54,10 @@ export const BERGET_BASE_URL = 'https://api.berget.ai/v1';
  * Finnish and costs about €0.25/€0.50 per million tokens, so one brief a day is a few
  * cents a month. Mistral Small is the fallback if Berget drops or renames Gemma.
  */
-export const DEFAULT_MODELS = ['google/gemma-4-31B-it', 'mistralai/Mistral-Small-3.2-24B-Instruct-2506'];
+export const BERGET_MODELS = ['google/gemma-4-31B-it', 'mistralai/Mistral-Small-3.2-24B-Instruct-2506'];
+
+/** Claude on Anthropic's API: Haiku 5.5, about $0.10/$0.50 per million tokens. */
+export const CLAUDE_MODELS = ['claude-haiku-5-5'];
 
 /** An OpenAI-compatible chat client for Berget.ai. Errors carry the HTTP status. */
 export function bergetClient(apiKey: string, baseUrl = BERGET_BASE_URL, timeoutMs = 60_000): ChatClient {
@@ -128,12 +160,52 @@ export function extractJson(text: string): unknown {
   return JSON.parse(text.slice(start, end + 1));
 }
 
-export function makeExplain(client: ChatClient, models: string[] = DEFAULT_MODELS): Explain {
+const SCHEMA_NAME = 'morning_brief';
+
+export function bergetAsk(chat: ChatClient): Ask {
+  return async (model, system, user) => {
+    const response = await chat({
+      model,
+      max_tokens: 2000,
+      temperature: 0.2,
+      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      response_format: { type: 'json_schema', json_schema: { name: SCHEMA_NAME, strict: true, schema: OUTPUT_SCHEMA } },
+    });
+    const choice = response.choices[0];
+    if (!choice) throw new Error('Model returned no answer');
+    return {
+      text: choice.message.content,
+      stoppedBy: choice.finish_reason === 'stop' ? null : String(choice.finish_reason),
+      inputTokens: response.usage?.prompt_tokens,
+      outputTokens: response.usage?.completion_tokens,
+    };
+  };
+}
+
+export function claudeAsk(client: MessagesClient): Ask {
+  return async (model, system, user) => {
+    const response = await client.messages.create({
+      model,
+      max_tokens: 4000,
+      system,
+      messages: [{ role: 'user', content: user }],
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
+    });
+    return {
+      text: response.content.find(block => block.type === 'text')?.text ?? null,
+      stoppedBy: response.stop_reason === 'end_turn' ? null : String(response.stop_reason),
+      inputTokens: response.usage?.input_tokens,
+      outputTokens: response.usage?.output_tokens,
+    };
+  };
+}
+
+export function makeExplain(ask: Ask, models: string[]): Explain {
   return async items => {
     let lastError: unknown = new Error('No model configured');
     for (const model of models) {
       try {
-        return await explainWith(client, model, items);
+        return await explainWith(ask, model, items);
       } catch (err) {
         if (!isUnavailable(err)) throw err;
         console.warn(`${model} is not available, trying the next model`);
@@ -144,31 +216,18 @@ export function makeExplain(client: ChatClient, models: string[] = DEFAULT_MODEL
   };
 }
 
-async function explainWith(client: ChatClient, model: string, items: BriefItem[]): Promise<BriefAi> {
-  const response = await client({
-    model,
-    max_tokens: 2000,
-    temperature: 0.2,
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: JSON.stringify(promptPayload(items)) },
-    ],
-    response_format: { type: 'json_schema', json_schema: { name: 'morning_brief', strict: true, schema: OUTPUT_SCHEMA } },
-  });
+async function explainWith(ask: Ask, model: string, items: BriefItem[]): Promise<BriefAi> {
+  const answer = await ask(model, SYSTEM_PROMPT, JSON.stringify(promptPayload(items)));
+  if (answer.stoppedBy) throw new Error(`${model} stopped with ${answer.stoppedBy}`);
+  if (!answer.text) throw new Error(`${model} returned no text`);
 
-  const choice = response.choices[0];
-  if (!choice) throw new Error('Model returned no answer');
-  if (choice.finish_reason !== 'stop') throw new Error(`Model stopped with ${choice.finish_reason}`);
-  const text = choice.message.content;
-  if (!text) throw new Error('Model returned no text');
-
-  const parsed = extractJson(text) as { overview?: unknown; stocks?: unknown };
-  if (typeof parsed.overview !== 'string' || !Array.isArray(parsed.stocks)) throw new Error('Model returned an unexpected shape');
+  const parsed = extractJson(answer.text) as { overview?: unknown; stocks?: unknown };
+  if (typeof parsed.overview !== 'string' || !Array.isArray(parsed.stocks)) throw new Error(`${model} returned an unexpected shape`);
 
   // keep only notes about stocks that are actually in the brief
   const codes = new Set(items.map(item => item.code));
   const stocks = parsed.stocks.filter(isNote).filter(note => codes.has(note.code));
 
-  if (response.usage) console.log(`${model} used ${response.usage.prompt_tokens} input and ${response.usage.completion_tokens} output tokens`);
+  if (answer.inputTokens !== undefined) console.log(`${model} used ${answer.inputTokens} input and ${answer.outputTokens} output tokens`);
   return { overview: parsed.overview.trim(), stocks, model };
 }

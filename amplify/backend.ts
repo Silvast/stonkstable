@@ -4,7 +4,7 @@ import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
 import { ALLOWED_EMAILS_PARAMETER, preSignUp } from './auth/pre-sign-up/resource';
-import { BERGET_KEY_PARAMETER, morningBrief } from './functions/morning-brief/resource';
+import { ANTHROPIC_KEY_PARAMETER, BERGET_KEY_PARAMETER, morningBrief } from './functions/morning-brief/resource';
 
 const backend = defineBackend({
   auth,
@@ -19,13 +19,15 @@ backend.data.resources.cfnResources.amplifyDynamoDbTables['MorningBrief'].timeTo
   enabled: true,
 };
 
-// the optional Berget.ai API key for the morning brief's summary
+// the optional model API keys for the morning brief's summary
 const morningBriefLambda = backend.morningBrief.resources.lambda;
 const briefStack = Stack.of(morningBriefLambda);
 morningBriefLambda.addToRolePolicy(
   new PolicyStatement({
     actions: ['ssm:GetParameter'],
-    resources: [`arn:aws:ssm:${briefStack.region}:${briefStack.account}:parameter${BERGET_KEY_PARAMETER}`],
+    resources: [BERGET_KEY_PARAMETER, ANTHROPIC_KEY_PARAMETER].map(
+      name => `arn:aws:ssm:${briefStack.region}:${briefStack.account}:parameter${name}`
+    ),
   })
 );
 

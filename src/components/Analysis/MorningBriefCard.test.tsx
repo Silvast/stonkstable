@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import MorningBriefCard from './MorningBriefCard'
 import { MorningBrief } from '../../utils/morningBrief'
@@ -21,6 +21,7 @@ const brief: MorningBrief = {
     ],
     source: 'rules',
     generatedAt: '2026-12-10T04:30:00Z',
+    ai: [],
 }
 
 describe('MorningBriefCard', () => {
@@ -60,7 +61,7 @@ describe('MorningBriefCard', () => {
     })
 
     it('shows the model summary instead of the rule lines when there is one', () => {
-        const withAi: MorningBrief = { ...brief, ai: { overview: 'Suosikit liikkuivat maltillisesti.', stocks: [{ code: 'NOKIA', note: 'Trendi jatkuu.' }], model: 'anthropic.claude-haiku-5-5' } }
+        const withAi: MorningBrief = { ...brief, ai: [{ overview: 'Suosikit liikkuivat maltillisesti.', stocks: [{ code: 'NOKIA', note: 'Trendi jatkuu.' }], model: 'anthropic.claude-haiku-5-5' }] }
         render(<MorningBriefCard state="ready" brief={withAi} onOpen={() => {}} today="2026-12-10" />)
 
         expect(screen.getByText('Suosikit liikkuivat maltillisesti.')).toBeInTheDocument()
@@ -69,10 +70,17 @@ describe('MorningBriefCard', () => {
         expect(screen.getByText(/written by Claude Haiku 5\.5 from/)).toBeInTheDocument()
     })
 
-    it('names a non-Claude model by its short name', () => {
-        const withAi: MorningBrief = { ...brief, ai: { overview: 'Rauhallista.', stocks: [], model: 'google/gemma-4-31B-it' } }
+    it('shows two summaries one under the other, each under its model name', () => {
+        const withAi: MorningBrief = { ...brief, ai: [
+            { overview: 'Gemman katsaus.', stocks: [], model: 'google/gemma-4-31B-it' },
+            { overview: 'Clauden katsaus.', stocks: [{ code: 'NOKIA', note: 'RSI nousee.' }], model: 'claude-haiku-5-5' },
+        ] }
         render(<MorningBriefCard state="ready" brief={withAi} onOpen={() => {}} today="2026-12-10" />)
 
-        expect(screen.getByText(/written by gemma-4-31B-it from/)).toBeInTheDocument()
+        const sections = screen.getAllByRole('region', { name: /^Summary by/ })
+        expect(sections.map(section => section.getAttribute('aria-label'))).toEqual(['Summary by gemma-4-31B-it', 'Summary by Claude Haiku 5.5'])
+        expect(within(sections[0]).getByText('Gemman katsaus.')).toBeInTheDocument()
+        expect(within(sections[1]).getByText(/RSI nousee\./)).toBeInTheDocument()
+        expect(screen.getByText(/Summaries written by gemma-4-31B-it and Claude Haiku 5\.5 from/)).toBeInTheDocument()
     })
 })

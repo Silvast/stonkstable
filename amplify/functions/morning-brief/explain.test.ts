@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { BriefItem } from '../../../src/utils/morningBrief'
 import type { StockSignals } from '../../../src/utils/signals'
-import { ChatClient, ChatResponse, DEFAULT_MODELS, OUTPUT_SCHEMA, bergetClient, extractJson, makeExplain, promptPayload } from './explain'
+import { BERGET_MODELS, ChatClient, ChatResponse, MessagesClient, OUTPUT_SCHEMA, bergetAsk, bergetClient, claudeAsk, extractJson, makeExplain, promptPayload } from './explain'
 
 const signals = (overrides: Partial<StockSignals> = {}): StockSignals => ({
     asOf: '2026-12-11', close: 12.3456, dayChangePct: 1.234, rsi: 48.7, rsiPrevious: 44.2,
@@ -42,14 +42,16 @@ describe('extractJson', () => {
     })
 })
 
-describe('makeExplain', () => {
+const DEFAULT_MODELS = BERGET_MODELS
+
+describe('makeExplain with Berget', () => {
     it('asks for the JSON schema and returns the notes', async () => {
         const { client, create } = fakeClient(reply(JSON.stringify({
             overview: 'Markkina oli rauhallinen.',
             stocks: [{ code: 'NOKIA', note: 'RSI nousee 44:stä 49:ään.' }, { code: 'MADEUP', note: 'x' }],
         })))
 
-        const ai = await makeExplain(client)(items)
+        const ai = await makeExplain(bergetAsk(client), BERGET_MODELS)(items)
 
         expect(ai).toEqual({ overview: 'Markkina oli rauhallinen.', stocks: [{ code: 'NOKIA', note: 'RSI nousee 44:stä 49:ään.' }], model: DEFAULT_MODELS[0] })
         const request = create.mock.calls[0][0]
@@ -60,9 +62,10 @@ describe('makeExplain', () => {
     })
 
     it('throws on a cut-off answer or an unexpected shape so the caller can fall back', async () => {
-        await expect(makeExplain(fakeClient(reply('{"overview":"x"', 'length')).client)(items)).rejects.toThrow(/length/)
-        await expect(makeExplain(fakeClient(reply('{"summary":"x"}')).client)(items)).rejects.toThrow(/unexpected shape/)
-        await expect(makeExplain(fakeClient({ choices: [] }).client)(items)).rejects.toThrow(/no answer/)
+        const explain = (response: ChatResponse) => makeExplain(bergetAsk(fakeClient(response).client), BERGET_MODELS)(items)
+        await expect(explain(reply('{"overview":"x"', 'length'))).rejects.toThrow(/length/)
+        await expect(explain(reply('{"summary":"x"}'))).rejects.toThrow(/unexpected shape/)
+        await expect(explain({ choices: [] })).rejects.toThrow(/no answer/)
     })
 
     it('moves on to the next model when one is missing', async () => {
@@ -71,7 +74,7 @@ describe('makeExplain', () => {
             .mockRejectedValueOnce(Object.assign(new Error('model not found'), { status: 404 }))
             .mockResolvedValueOnce(reply(JSON.stringify({ overview: 'OK', stocks: [] })))
 
-        const ai = await makeExplain(client)(items)
+        const ai = await makeExplain(bergetAsk(client), BERGET_MODELS)(items)
 
         expect(client.mock.calls.map(call => call[0].model)).toEqual(DEFAULT_MODELS)
         expect(ai.model).toBe(DEFAULT_MODELS[1])
@@ -81,13 +84,37 @@ describe('makeExplain', () => {
     it('does not try other models for other errors, and fails when none is available', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
         const throttled = vi.fn<ChatClient>().mockRejectedValue(Object.assign(new Error('slow down'), { status: 429 }))
-        await expect(makeExplain(throttled)(items)).rejects.toThrow('slow down')
+        await expect(makeExplain(bergetAsk(throttled), BERGET_MODELS)(items)).rejects.toThrow('slow down')
         expect(throttled).toHaveBeenCalledTimes(1)
 
         const missing = vi.fn<ChatClient>().mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }))
-        await expect(makeExplain(missing)(items)).rejects.toThrow('not found')
+        await expect(makeExplain(bergetAsk(missing), BERGET_MODELS)(items)).rejects.toThrow('not found')
         expect(missing).toHaveBeenCalledTimes(DEFAULT_MODELS.length)
         warn.mockRestore()
+    })
+})
+
+describe('makeExplain with Claude', () => {
+    const claudeReply = (text: string, stop_reason = 'end_turn') => ({
+        stop_reason,
+        content: [{ type: 'thinking' }, { type: 'text', text }],
+        usage: { input_tokens: 900, output_tokens: 200 },
+    })
+
+    it('asks Haiku for structured output at low effort', async () => {
+        const create = vi.fn<MessagesClient['messages']['create']>(async () => claudeReply(JSON.stringify({ overview: 'Rauhallista.', stocks: [{ code: 'NOKIA', note: 'x' }] })))
+
+        const ai = await makeExplain(claudeAsk({ messages: { create } }), ['claude-haiku-5-5'])(items)
+
+        expect(ai).toEqual({ overview: 'Rauhallista.', stocks: [{ code: 'NOKIA', note: 'x' }], model: 'claude-haiku-5-5' })
+        const params = create.mock.calls[0][0]
+        expect(params.output_config).toEqual({ effort: 'low', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } })
+        expect(params.system).toMatch(/Älä keksi lukuja/)
+    })
+
+    it('throws on a refusal', async () => {
+        const create = vi.fn<MessagesClient['messages']['create']>(async () => claudeReply('{}', 'refusal'))
+        await expect(makeExplain(claudeAsk({ messages: { create } }), ['claude-haiku-5-5'])(items)).rejects.toThrow(/refusal/)
     })
 })
 

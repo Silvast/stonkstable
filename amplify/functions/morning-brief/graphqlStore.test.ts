@@ -3,7 +3,7 @@ import type { MorningBrief } from '../../../src/utils/morningBrief'
 import { RunGraphql, graphqlStore } from './graphqlStore'
 
 const brief: MorningBrief = {
-    date: '2026-12-21', summary: ['one', 'two'], items: [], source: 'rules', generatedAt: '2026-12-21T04:30:00Z',
+    date: '2026-12-21', summary: ['one', 'two'], items: [], source: 'rules', generatedAt: '2026-12-21T04:30:00Z', ai: [],
 }
 
 describe('graphqlStore', () => {
