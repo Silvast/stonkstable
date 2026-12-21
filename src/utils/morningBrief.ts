@@ -22,10 +22,11 @@ export interface MorningBrief {
   date: string;
   summary: string[];
   items: BriefItem[];
-  /** 'rules' for the code-written summary only; the model name when `ai` is there. */
+  /** 'rules' for the code-written summary only; otherwise the models in `ai`, comma-separated. */
   source: string;
   generatedAt: string;
-  ai?: BriefAi;
+  /** The models' summaries, one per model, in the order they are shown. Empty when none was written. */
+  ai: BriefAi[];
 }
 
 const list = (items: BriefItem[]) => items.map(item => item.code).join(', ');
@@ -88,14 +89,20 @@ export function helsinkiDate(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Helsinki', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 }
 
-const parseAi = (json: string | null | undefined): BriefAi | null => {
-  if (!json) return null;
+const toAi = (value: unknown): BriefAi | null => {
+  const ai = value as Partial<BriefAi> | null;
+  if (!ai || typeof ai.overview !== 'string' || !Array.isArray(ai.stocks)) return null;
+  return { overview: ai.overview, stocks: ai.stocks, model: ai.model ?? '' };
+};
+
+// aiJson holds a list of summaries; briefs written before the comparison hold a single one.
+const parseAi = (json: string | null | undefined): BriefAi[] => {
+  if (!json) return [];
   try {
-    const ai = JSON.parse(json) as Partial<BriefAi>;
-    if (typeof ai.overview !== 'string' || !Array.isArray(ai.stocks)) return null;
-    return { overview: ai.overview, stocks: ai.stocks, model: ai.model ?? '' };
+    const parsed = JSON.parse(json) as unknown;
+    return (Array.isArray(parsed) ? parsed : [parsed]).map(toAi).filter((ai): ai is BriefAi => ai !== null);
   } catch {
-    return null;
+    return [];
   }
 };
 
@@ -112,14 +119,13 @@ export function parseStoredBrief(row: {
   try {
     const items = JSON.parse(row.itemsJson) as unknown;
     if (!Array.isArray(items)) return null;
-    const ai = parseAi(row.aiJson);
     return {
       date: row.date,
       summary: (row.summary ?? '').split('\n').filter(Boolean),
       items: items as BriefItem[],
       source: row.source ?? 'rules',
       generatedAt: row.generatedAt ?? '',
-      ...(ai ? { ai } : {}),
+      ai: parseAi(row.aiJson),
     };
   } catch {
     return null;
