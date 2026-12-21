@@ -82,7 +82,7 @@ describe('makeExplain', () => {
 
         const denied = vi.fn<MessagesClient['messages']['create']>().mockRejectedValue(Object.assign(new Error('no access'), { status: 403 }))
         await expect(makeExplain({ messages: { create: denied } })(items)).rejects.toThrow('no access')
-        expect(denied).toHaveBeenCalledTimes(2)
+        expect(denied).toHaveBeenCalledTimes(3)
         warn.mockRestore()
     })
 })

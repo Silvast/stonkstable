@@ -22,11 +22,12 @@ export type Explain = (items: BriefItem[]) => Promise<BriefAi>;
 /**
  * Tried in order. Claude Haiku 5.5 is the cheapest, but Bedrock grants it per account
  * and answers 403 "not available for this account" without that access. Claude Sonnet 5
- * is open to every Bedrock account; at one call a day it still costs cents a month.
+ * and Claude Opus 4.8 are open to every Bedrock account; at one call a day Sonnet 5
+ * costs about $0.20 a month and Opus 4.8 about $0.60.
  * (Claude Haiku 4.5 is open too, but Bedrock rejects the API version this SDK sends
  * for models older than Claude 4.7.)
  */
-export const DEFAULT_MODELS = ['anthropic.claude-haiku-5-5', 'anthropic.claude-sonnet-5'];
+export const DEFAULT_MODELS = ['anthropic.claude-haiku-5-5', 'anthropic.claude-sonnet-5', 'anthropic.claude-opus-4-8'];
 
 export const SYSTEM_PROMPT = `Kirjoitat lyhyen aamukatsauksen yksityissijoittajalle hänen seuraamistaan osakkeista.
 Saat jokaisesta osakkeesta valmiiksi lasketut tekniset luvut edellisen päivän päätöskurssista.
