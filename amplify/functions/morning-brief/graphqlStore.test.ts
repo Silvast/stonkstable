@@ -43,7 +43,7 @@ describe('graphqlStore', () => {
         expect(run.mock.calls[1][1]).toEqual({
             input: {
                 id: 'sub-a::ansku#2026-12-21', owner: 'sub-a::ansku', date: '2026-12-21', summary: 'one\ntwo',
-                itemsJson: '[]', source: 'rules', generatedAt: '2026-12-21T04:30:00Z', expiresAt: 123,
+                itemsJson: '[]', aiJson: null, source: 'rules', generatedAt: '2026-12-21T04:30:00Z', expiresAt: 123,
             },
         })
     })

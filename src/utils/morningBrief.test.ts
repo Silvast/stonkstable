@@ -72,6 +72,14 @@ describe('parseStoredBrief', () => {
         expect(brief?.items[0].code).toBe('A')
     })
 
+    it('reads the model summary and ignores a broken one', () => {
+        const row = { date: '2026-12-10', itemsJson: '[]' }
+        const ai = { overview: 'Rauhallista.', stocks: [{ code: 'A', note: 'x' }], model: 'anthropic.claude-haiku-5-5' }
+        expect(parseStoredBrief({ ...row, aiJson: JSON.stringify(ai) })?.ai).toEqual(ai)
+        expect(parseStoredBrief({ ...row, aiJson: '{oops' })?.ai).toBeUndefined()
+        expect(parseStoredBrief(row)?.ai).toBeUndefined()
+    })
+
     it('returns null for broken rows', () => {
         expect(parseStoredBrief({ date: '2026-12-10', itemsJson: '{oops' })).toBeNull()
         expect(parseStoredBrief({ date: '2026-12-10', itemsJson: '{}' })).toBeNull()

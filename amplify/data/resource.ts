@@ -57,6 +57,8 @@ const schema = a.schema({
       date: a.string().required(),
       summary: a.string(),
       itemsJson: a.string(),
+      // the model's explanation (overview + per-stock notes), empty when it failed or is off
+      aiJson: a.string(),
       source: a.string(),
       generatedAt: a.datetime(),
       // epoch seconds; DynamoDB removes the row after this (TTL set in backend.ts)

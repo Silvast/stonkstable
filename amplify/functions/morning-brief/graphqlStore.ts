@@ -98,6 +98,7 @@ export function graphqlStore(run: RunGraphql): BriefStore {
         date: brief.date,
         summary: brief.summary.join('\n'),
         itemsJson: JSON.stringify(brief.items),
+        aiJson: brief.ai ? JSON.stringify(brief.ai) : null,
         source: brief.source,
         generatedAt: brief.generatedAt,
         expiresAt,
