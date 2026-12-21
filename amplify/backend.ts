@@ -4,7 +4,7 @@ import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
 import { ALLOWED_EMAILS_PARAMETER, preSignUp } from './auth/pre-sign-up/resource';
-import { morningBrief } from './functions/morning-brief/resource';
+import { ANTHROPIC_KEY_PARAMETER, morningBrief } from './functions/morning-brief/resource';
 
 const backend = defineBackend({
   auth,
@@ -32,6 +32,16 @@ backend.morningBrief.resources.lambda.addToRolePolicy(
   new PolicyStatement({
     actions: ['aws-marketplace:Subscribe', 'aws-marketplace:ViewSubscriptions'],
     resources: ['*'],
+  })
+);
+
+// the optional Anthropic API key for the morning brief's summary
+const morningBriefLambda = backend.morningBrief.resources.lambda;
+const briefStack = Stack.of(morningBriefLambda);
+morningBriefLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ['ssm:GetParameter'],
+    resources: [`arn:aws:ssm:${briefStack.region}:${briefStack.account}:parameter${ANTHROPIC_KEY_PARAMETER}`],
   })
 );
 

@@ -4,6 +4,10 @@ import { defineFunction } from '@aws-amplify/backend';
 // 07:30 in summer, so the brief is ready before 08:00 all year. Days 2-6 are Monday to Friday.
 export const MORNING_BRIEF_SCHEDULE = '30 4 ? * 2-6 *';
 
+// Optional SecureString with an Anthropic API key. When it is there, the summary is
+// written through Anthropic's API; otherwise the function tries Bedrock.
+export const ANTHROPIC_KEY_PARAMETER = '/stonkstable/anthropic-api-key';
+
 export const morningBrief = defineFunction({
   name: 'morning-brief',
   entry: './handler.ts',
@@ -11,4 +15,7 @@ export const morningBrief = defineFunction({
   timeoutSeconds: 300,
   memoryMB: 512,
   resourceGroupName: 'data',
+  environment: {
+    ANTHROPIC_KEY_PARAMETER,
+  },
 });

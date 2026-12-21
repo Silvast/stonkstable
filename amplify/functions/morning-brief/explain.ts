@@ -27,6 +27,9 @@ export type Explain = (items: BriefItem[]) => Promise<BriefAi>;
  * (Claude Haiku 4.5 is open too, but Bedrock rejects the API version this SDK sends
  * for models older than Claude 4.7.)
  */
+/** On Anthropic's own API (used when an API key is saved, see handler.ts). */
+export const ANTHROPIC_API_MODELS = ['claude-haiku-5-5'];
+
 export const DEFAULT_MODELS = ['anthropic.claude-haiku-5-5', 'anthropic.claude-sonnet-5', 'anthropic.claude-opus-4-8'];
 
 export const SYSTEM_PROMPT = `Kirjoitat lyhyen aamukatsauksen yksityissijoittajalle hänen seuraamistaan osakkeista.

@@ -2,10 +2,12 @@ import { Amplify } from 'aws-amplify';
 import { generateClient } from 'aws-amplify/data';
 import { getAmplifyDataClientConfig } from '@aws-amplify/backend/function/runtime';
 import { env } from '$amplify/env/morning-brief';
+import Anthropic from '@anthropic-ai/sdk';
 import { AnthropicBedrockMantle } from '@anthropic-ai/bedrock-sdk';
+import { GetParameterCommand, ParameterNotFound, SSMClient } from '@aws-sdk/client-ssm';
 import { fetchEodhdBars, runMorningBrief } from './run';
 import { RunGraphql, graphqlStore } from './graphqlStore';
-import { DEFAULT_MODELS, Explain, makeExplain } from './explain';
+import { ANTHROPIC_API_MODELS, DEFAULT_MODELS, Explain, makeExplain } from './explain';
 
 const { resourceConfig, libraryOptions } = await getAmplifyDataClientConfig(env);
 Amplify.configure(resourceConfig, libraryOptions);
@@ -18,17 +20,38 @@ const runGraphql: RunGraphql = async (query, variables) => {
   return result.data;
 };
 
-// Claude on Amazon Bedrock, signed with the function's own IAM role (no keys).
+const ssm = new SSMClient();
+
+/** The Anthropic API key saved in SSM, or null when there is none. */
+async function loadAnthropicKey(): Promise<string | null> {
+  const name = process.env.ANTHROPIC_KEY_PARAMETER;
+  if (!name) return null;
+  try {
+    const { Parameter } = await ssm.send(new GetParameterCommand({ Name: name, WithDecryption: true }));
+    return Parameter?.Value?.trim() || null;
+  } catch (err) {
+    if (!(err instanceof ParameterNotFound)) console.error('Could not read the Anthropic API key:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
 // MORNING_BRIEF_MODEL: comma-separated model IDs tried in order, or 'off' for the
-// rule-based brief only.
-const modelSetting = process.env.MORNING_BRIEF_MODEL?.trim();
-const models = modelSetting ? modelSetting.split(',').map(model => model.trim()).filter(Boolean) : DEFAULT_MODELS;
-const explain: Explain | undefined = modelSetting === 'off'
-  ? undefined
-  : makeExplain(new AnthropicBedrockMantle({ awsRegion: process.env.MORNING_BRIEF_REGION || process.env.AWS_REGION, timeout: 60_000 }), models);
+// rule-based brief only. Without it: Anthropic's API when a key is saved, else Bedrock
+// (signed with the function's IAM role).
+async function chooseExplain(): Promise<Explain | undefined> {
+  const setting = process.env.MORNING_BRIEF_MODEL?.trim();
+  if (setting === 'off') return undefined;
+  const chosen = setting ? setting.split(',').map(model => model.trim()).filter(Boolean) : null;
+
+  const apiKey = await loadAnthropicKey();
+  if (apiKey) return makeExplain(new Anthropic({ apiKey, timeout: 60_000 }), chosen ?? ANTHROPIC_API_MODELS);
+
+  const bedrock = new AnthropicBedrockMantle({ awsRegion: process.env.MORNING_BRIEF_REGION || process.env.AWS_REGION, timeout: 60_000 });
+  return makeExplain(bedrock, chosen ?? DEFAULT_MODELS);
+}
 
 export const handler = async () => {
-  const result = await runMorningBrief(graphqlStore(runGraphql), fetchEodhdBars, new Date(), explain);
+  const result = await runMorningBrief(graphqlStore(runGraphql), fetchEodhdBars, new Date(), await chooseExplain());
   console.log(
     `Morning brief: ${result.favourites} favourites for ${result.users} users, ${result.briefs} briefs written ` +
       `(${result.aiFailures} without the model summary), ${result.skipped.length} skipped`,
