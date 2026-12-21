@@ -5,7 +5,7 @@ import { env } from '$amplify/env/morning-brief';
 import { AnthropicBedrockMantle } from '@anthropic-ai/bedrock-sdk';
 import { fetchEodhdBars, runMorningBrief } from './run';
 import { RunGraphql, graphqlStore } from './graphqlStore';
-import { DEFAULT_MODEL, Explain, makeExplain } from './explain';
+import { DEFAULT_MODELS, Explain, makeExplain } from './explain';
 
 const { resourceConfig, libraryOptions } = await getAmplifyDataClientConfig(env);
 Amplify.configure(resourceConfig, libraryOptions);
@@ -19,11 +19,13 @@ const runGraphql: RunGraphql = async (query, variables) => {
 };
 
 // Claude on Amazon Bedrock, signed with the function's own IAM role (no keys).
-// MORNING_BRIEF_MODEL=off turns the model off and keeps the rule-based brief.
-const modelSetting = process.env.MORNING_BRIEF_MODEL || DEFAULT_MODEL;
+// MORNING_BRIEF_MODEL: comma-separated model IDs tried in order, or 'off' for the
+// rule-based brief only.
+const modelSetting = process.env.MORNING_BRIEF_MODEL?.trim();
+const models = modelSetting ? modelSetting.split(',').map(model => model.trim()).filter(Boolean) : DEFAULT_MODELS;
 const explain: Explain | undefined = modelSetting === 'off'
   ? undefined
-  : makeExplain(new AnthropicBedrockMantle({ awsRegion: process.env.MORNING_BRIEF_REGION || process.env.AWS_REGION, timeout: 60_000 }), modelSetting);
+  : makeExplain(new AnthropicBedrockMantle({ awsRegion: process.env.MORNING_BRIEF_REGION || process.env.AWS_REGION, timeout: 60_000 }), models);
 
 export const handler = async () => {
   const result = await runMorningBrief(graphqlStore(runGraphql), fetchEodhdBars, new Date(), explain);

@@ -16,6 +16,14 @@ interface MorningBriefCardProps {
   today?: string;
 }
 
+// 'anthropic.claude-sonnet-5' -> 'Claude Sonnet 5'
+const modelLabel = (model: string) => {
+  const name = model.replace(/^.*?claude-/, '').split('-');
+  if (!model.includes('claude-') || name.length === 0) return 'Claude';
+  const [family, ...version] = name;
+  return `Claude ${family.charAt(0).toUpperCase()}${family.slice(1)}${version.length ? ` ${version.join('.')}` : ''}`;
+};
+
 const formatDay = (date: string) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
@@ -167,7 +175,7 @@ const MorningBriefCard = ({ state, brief, onOpen, today = helsinkiDate(new Date(
           </Box>
           <Typography variant="caption" color="text.secondary">
             {brief.ai
-              ? 'Summary written by Claude Haiku from the numbers in this table; check them before acting. Not investment advice. Hover a setup to see why it matched.'
+              ? `Summary written by ${modelLabel(brief.ai.model)} from the numbers in this table; check them before acting. Not investment advice. Hover a setup to see why it matched.`
               : 'Rule-based signals from the last close. Not investment advice. Hover a setup to see why it matched.'}
           </Typography>
         </>

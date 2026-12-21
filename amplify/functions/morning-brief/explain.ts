@@ -19,7 +19,14 @@ export interface MessagesClient {
 
 export type Explain = (items: BriefItem[]) => Promise<BriefAi>;
 
-export const DEFAULT_MODEL = 'anthropic.claude-haiku-5-5';
+/**
+ * Tried in order. Claude Haiku 5.5 is the cheapest, but Bedrock grants it per account
+ * and answers 403 "not available for this account" without that access. Claude Sonnet 5
+ * is open to every Bedrock account; at one call a day it still costs cents a month.
+ * (Claude Haiku 4.5 is open too, but Bedrock rejects the API version this SDK sends
+ * for models older than Claude 4.7.)
+ */
+export const DEFAULT_MODELS = ['anthropic.claude-haiku-5-5', 'anthropic.claude-sonnet-5'];
 
 export const SYSTEM_PROMPT = `Kirjoitat lyhyen aamukatsauksen yksityissijoittajalle hänen seuraamistaan osakkeista.
 Saat jokaisesta osakkeesta valmiiksi lasketut tekniset luvut edellisen päivän päätöskurssista.
@@ -87,28 +94,50 @@ const isNote = (value: unknown): value is { code: string; note: string } =>
   typeof (value as { code?: unknown }).code === 'string' &&
   typeof (value as { note?: unknown }).note === 'string';
 
-export function makeExplain(client: MessagesClient, model = DEFAULT_MODEL): Explain {
+const statusOf = (err: unknown): number | undefined => {
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : undefined;
+};
+
+/** No access to this model (403) or no such model here (404): worth trying the next one. */
+const isUnavailable = (err: unknown) => statusOf(err) === 403 || statusOf(err) === 404;
+
+export function makeExplain(client: MessagesClient, models: string[] = DEFAULT_MODELS): Explain {
   return async items => {
-    const response = await client.messages.create({
-      model,
-      max_tokens: 4000,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: JSON.stringify(promptPayload(items)) }],
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
-    });
-
-    if (response.stop_reason !== 'end_turn') throw new Error(`Model stopped with ${response.stop_reason}`);
-    const text = response.content.find(block => block.type === 'text')?.text;
-    if (!text) throw new Error('Model returned no text');
-
-    const parsed = JSON.parse(text) as { overview?: unknown; stocks?: unknown };
-    if (typeof parsed.overview !== 'string' || !Array.isArray(parsed.stocks)) throw new Error('Model returned an unexpected shape');
-
-    // keep only notes about stocks that are actually in the brief
-    const codes = new Set(items.map(item => item.code));
-    const stocks = parsed.stocks.filter(isNote).filter(note => codes.has(note.code));
-
-    if (response.usage) console.log(`Model used ${response.usage.input_tokens} input and ${response.usage.output_tokens} output tokens`);
-    return { overview: parsed.overview.trim(), stocks, model };
+    let lastError: unknown = new Error('No model configured');
+    for (const model of models) {
+      try {
+        return await explainWith(client, model, items);
+      } catch (err) {
+        if (!isUnavailable(err)) throw err;
+        console.warn(`${model} is not available to this account, trying the next model`);
+        lastError = err;
+      }
+    }
+    throw lastError;
   };
+}
+
+async function explainWith(client: MessagesClient, model: string, items: BriefItem[]): Promise<BriefAi> {
+  const response = await client.messages.create({
+    model,
+    max_tokens: 4000,
+    system: SYSTEM_PROMPT,
+    messages: [{ role: 'user', content: JSON.stringify(promptPayload(items)) }],
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
+  });
+
+  if (response.stop_reason !== 'end_turn') throw new Error(`Model stopped with ${response.stop_reason}`);
+  const text = response.content.find(block => block.type === 'text')?.text;
+  if (!text) throw new Error('Model returned no text');
+
+  const parsed = JSON.parse(text) as { overview?: unknown; stocks?: unknown };
+  if (typeof parsed.overview !== 'string' || !Array.isArray(parsed.stocks)) throw new Error('Model returned an unexpected shape');
+
+  // keep only notes about stocks that are actually in the brief
+  const codes = new Set(items.map(item => item.code));
+  const stocks = parsed.stocks.filter(isNote).filter(note => codes.has(note.code));
+
+  if (response.usage) console.log(`${model} used ${response.usage.input_tokens} input and ${response.usage.output_tokens} output tokens`);
+  return { overview: parsed.overview.trim(), stocks, model };
 }

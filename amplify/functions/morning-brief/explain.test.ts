@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { BriefItem } from '../../../src/utils/morningBrief'
 import type { StockSignals } from '../../../src/utils/signals'
-import { DEFAULT_MODEL, MessagesClient, OUTPUT_SCHEMA, makeExplain, promptPayload } from './explain'
+import { MessagesClient, OUTPUT_SCHEMA, makeExplain, promptPayload } from './explain'
 
 const signals = (overrides: Partial<StockSignals> = {}): StockSignals => ({
     asOf: '2026-12-11', close: 12.3456, dayChangePct: 1.234, rsi: 48.7, rsiPrevious: 44.2,
@@ -44,7 +44,7 @@ describe('makeExplain', () => {
 
         const ai = await makeExplain(client)(items)
 
-        expect(ai).toEqual({ overview: 'Markkina oli rauhallinen.', stocks: [{ code: 'NOKIA', note: 'RSI nousee 44:stä 49:ään.' }], model: DEFAULT_MODEL })
+        expect(ai).toEqual({ overview: 'Markkina oli rauhallinen.', stocks: [{ code: 'NOKIA', note: 'RSI nousee 44:stä 49:ään.' }], model: 'anthropic.claude-haiku-5-5' })
         const params = create.mock.calls[0][0]
         expect(params.model).toBe('anthropic.claude-haiku-5-5')
         expect(params.output_config).toEqual({ effort: 'low', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } })
@@ -59,5 +59,30 @@ describe('makeExplain', () => {
 
     it('throws on an unexpected shape', async () => {
         await expect(makeExplain(fakeClient(reply('{"summary":"x"}')).client)(items)).rejects.toThrow(/unexpected shape/)
+    })
+
+    it('moves on to the next model when the account has no access', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const create = vi.fn<MessagesClient['messages']['create']>()
+            .mockRejectedValueOnce(Object.assign(new Error('anthropic.claude-haiku-5-5 is not available for this account'), { status: 403 }))
+            .mockResolvedValueOnce(reply(JSON.stringify({ overview: 'OK', stocks: [] })))
+
+        const ai = await makeExplain({ messages: { create } })(items)
+
+        expect(create.mock.calls.map(call => call[0].model)).toEqual(['anthropic.claude-haiku-5-5', 'anthropic.claude-sonnet-5'])
+        expect(ai.model).toBe('anthropic.claude-sonnet-5')
+        warn.mockRestore()
+    })
+
+    it('does not try other models for other errors, and fails when none is available', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const throttled = vi.fn<MessagesClient['messages']['create']>().mockRejectedValue(Object.assign(new Error('slow down'), { status: 429 }))
+        await expect(makeExplain({ messages: { create: throttled } })(items)).rejects.toThrow('slow down')
+        expect(throttled).toHaveBeenCalledTimes(1)
+
+        const denied = vi.fn<MessagesClient['messages']['create']>().mockRejectedValue(Object.assign(new Error('no access'), { status: 403 }))
+        await expect(makeExplain({ messages: { create: denied } })(items)).rejects.toThrow('no access')
+        expect(denied).toHaveBeenCalledTimes(2)
+        warn.mockRestore()
     })
 })

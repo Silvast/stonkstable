@@ -66,6 +66,6 @@ describe('MorningBriefCard', () => {
         expect(screen.getByText('Suosikit liikkuivat maltillisesti.')).toBeInTheDocument()
         expect(screen.getByText(/Trendi jatkuu\./)).toBeInTheDocument()
         expect(screen.queryByText('Long setups: NOKIA (Trend pullback).')).not.toBeInTheDocument()
-        expect(screen.getByText(/written by Claude Haiku/)).toBeInTheDocument()
+        expect(screen.getByText(/written by Claude Haiku 5\.5 from/)).toBeInTheDocument()
     })
 })
