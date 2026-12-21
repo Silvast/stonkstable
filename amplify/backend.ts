@@ -4,7 +4,7 @@ import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
 import { ALLOWED_EMAILS_PARAMETER, preSignUp } from './auth/pre-sign-up/resource';
-import { morningBrief } from './functions/morning-brief/resource';
+import { ANTHROPIC_KEY_PARAMETER, BERGET_KEY_PARAMETER, morningBrief } from './functions/morning-brief/resource';
 
 const backend = defineBackend({
   auth,
@@ -19,19 +19,15 @@ backend.data.resources.cfnResources.amplifyDynamoDbTables['MorningBrief'].timeTo
   enabled: true,
 };
 
-// Claude on Amazon Bedrock (bedrock-mantle endpoint) for the morning brief's summary
-backend.morningBrief.resources.lambda.addToRolePolicy(
+// the optional model API keys for the morning brief's summary
+const morningBriefLambda = backend.morningBrief.resources.lambda;
+const briefStack = Stack.of(morningBriefLambda);
+morningBriefLambda.addToRolePolicy(
   new PolicyStatement({
-    actions: ['bedrock-mantle:CreateInference'],
-    resources: ['*'],
-  })
-);
-// Bedrock subscribes the account to a third-party model on its first call;
-// these let that first call come from the function itself.
-backend.morningBrief.resources.lambda.addToRolePolicy(
-  new PolicyStatement({
-    actions: ['aws-marketplace:Subscribe', 'aws-marketplace:ViewSubscriptions'],
-    resources: ['*'],
+    actions: ['ssm:GetParameter'],
+    resources: [BERGET_KEY_PARAMETER, ANTHROPIC_KEY_PARAMETER].map(
+      name => `arn:aws:ssm:${briefStack.region}:${briefStack.account}:parameter${name}`
+    ),
   })
 );
 
